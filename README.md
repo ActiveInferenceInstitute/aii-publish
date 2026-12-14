@@ -10,6 +10,13 @@ for a finite law and checks the answer with two state probabilities. Insert a ne
 display before the first sum and rebuild. The references follow the sums while
 the source identifiers stay fixed.
 
+| Reader goal | Output | First check |
+| --- | --- | --- |
+| Follow a mathematical argument | HTML with MathML | Activate an equation link with the keyboard |
+| Review a print edition | PDF with XeLaTeX | Inspect long displays, margins and internal references |
+| Connect statements to source IDs | JSON index via `--index` | Check the label and number of each cited result |
+| Reuse the numbering pass in a template | Pandoc JSON via `-o work.json` | Select the final writer with `--target` |
+
 ## Build the example
 
 Install Python 3.11 or later and Pandoc with the standard Markdown reader.
@@ -22,8 +29,22 @@ Run from a checkout with [uv](https://docs.astral.sh/uv/).
 
 ```sh
 uv sync --frozen
-uv run --frozen aii-publish examples/finite.md --toc --index finite-index.json -o finite.html
-uv run --frozen aii-publish examples/finite.md --toc --side-mm 10 -o finite.pdf
+out=$(mktemp -d)
+uv run --frozen aii-publish examples/finite.md --toc \
+  --index "$out/finite-index.json" -o "$out/finite.html"
+printf '%s\n' "$out/finite.html"
+```
+
+Open the printed path. Expect Definition 1, Theorem 1 and two equations.
+Follow the link to Equation (2). At posterior weights 0.60 and 0.40 the
+minimum is ln 2 nats. The [illustrated example in aii-visualize](https://github.com/ActiveInferenceInstitute/aii-visualize#draw-the-variational-bound)
+uses different joint masses. Both observations have probability 0.5, yet
+their posteriors differ.
+
+For print, keep the same shell session and use the PDF toolchain above.
+
+```sh
+uv run --frozen aii-publish examples/finite.md --toc --side-mm 10 -o "$out/finite.pdf"
 ```
 
 Alternatively install with `python -m pip install .` and call `aii-publish`
@@ -102,9 +123,11 @@ Resolve the project's source templates before parsing. Assemble all chapters of
 one work together. Run the numbering stage once, before citation formatting.
 
 ```sh
-pandoc examples/finite.md -t json -o source.json
-aii-publish source.json --target latex --index finite-index.json -o numbered.json
-pandoc -f json -t latex numbered.json -o numbered.tex
+out=$(mktemp -d)
+pandoc examples/finite.md -t json -o "$out/source.json"
+uv run --frozen aii-publish "$out/source.json" --target latex \
+  --index "$out/finite-index.json" -o "$out/numbered.json"
+pandoc -f json -t latex "$out/numbered.json" -o "$out/numbered.tex"
 ```
 
 Use `--target html` for HTML-oriented JSON (the default) and have the final
@@ -130,6 +153,11 @@ label with a work ID and revision when linking to a scientific claim. A number
 belongs to an edition. Identical letters in two models do not establish a
 shared ontology term, and a link to a theorem does not by itself establish
 the assumptions of a displayed equation.
+
+For a cross-repository preview, [aii-config](https://github.com/ActiveInferenceInstitute/aii-config)
+discovers committed chapters and invokes this tool per work. Compare the
+preview with the order used by the native publication build. A profile can
+group statements under one ontology term while retaining different assumptions.
 
 ## Verify an edition
 
