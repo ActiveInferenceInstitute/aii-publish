@@ -143,8 +143,10 @@ def publish(args):
     validate_output(args)
     doc = read_document(args.sources)
     target = args.target or ("latex" if args.output and args.output.suffix == ".pdf" else "html")
+    # Only an intermediate tree can still be processed by a native adapter.
+    staging = args.output is not None and args.output.suffix == ".json"
     tree, index = number_document(
-        doc, target, preflight=args.check, require_labels=args.require_labels
+        doc, target, preflight=not staging, require_labels=args.require_labels
     )
     if args.check:
         print(json.dumps(index, ensure_ascii=False, indent=2))
@@ -169,7 +171,9 @@ def main(argv=None):
         help="preflight the work and print its index without writing",
     )
     parser.add_argument(
-        "--require-labels", action="store_true", help="require a stable ID on each numbered item"
+        "--require-labels",
+        action="store_true",
+        help="preflight and require a stable ID on every numbered item, including for JSON",
     )
     parser.add_argument("--index", type=Path, help="write a separate JSON navigation index")
     parser.add_argument(
