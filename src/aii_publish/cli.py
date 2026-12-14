@@ -88,7 +88,14 @@ def render(doc, args, folder):
     return pdf.read_bytes()
 
 
-def publish(args):
+def validate_output(args):
+    if args.check:
+        writer_options = (args.index, args.preamble, args.bibliography, args.toc, args.target)
+        if any(writer_options) or args.side_mm is not None:
+            raise ValueError("--check prints the index to stdout and takes no writer options")
+        return
+    if args.side_mm is None:
+        args.side_mm = 10
     paths = args.sources + [p for p in (args.bibliography, args.preamble) if p]
     outputs = [args.output] + ([args.index] if args.index else [])
     if len({p.resolve() for p in outputs}) != len(outputs) or any(
@@ -105,10 +112,13 @@ def publish(args):
         raise ValueError("a TeX preamble requires PDF output")
     if args.output.suffix == ".json" and (args.toc or args.bibliography):
         raise ValueError("apply TOC and bibliography options at the final rendering stage")
-    if any(p.suffix == ".json" for p in args.sources):
-        if len(args.sources) != 1:
+
+
+def read_document(sources):
+    if any(p.suffix == ".json" for p in sources):
+        if len(sources) != 1:
             raise ValueError("provide one Pandoc JSON input or ordered Markdown files")
-        doc = json.loads(args.sources[0].read_bytes())
+        doc = json.loads(sources[0].read_bytes())
     else:
         doc = json.loads(
             pandoc(
@@ -118,14 +128,27 @@ def publish(args):
                     "-t",
                     "json",
                     "--fail-if-warnings",
-                    *[str(f.resolve()) for f in args.sources],
+                    *[str(f.resolve()) for f in sources],
                 ]
             )
         )
     if not isinstance(doc, dict) or not {"pandoc-api-version", "meta", "blocks"} <= doc.keys():
         raise ValueError("expected a Pandoc JSON document")
-    target = args.target or ("latex" if args.output.suffix == ".pdf" else "html")
-    tree, index = number_document(doc, target)
+    if not isinstance(doc["blocks"], list) or not isinstance(doc["meta"], dict):
+        raise TypeError("expected a Pandoc block list and metadata map")
+    return doc
+
+
+def publish(args):
+    validate_output(args)
+    doc = read_document(args.sources)
+    target = args.target or ("latex" if args.output and args.output.suffix == ".pdf" else "html")
+    tree, index = number_document(
+        doc, target, preflight=args.check, require_labels=args.require_labels
+    )
+    if args.check:
+        print(json.dumps(index, ensure_ascii=False, indent=2))
+        return
     with tempfile.TemporaryDirectory() as temporary:
         data = render(tree, args, Path(temporary))
     if args.index:
@@ -138,15 +161,22 @@ def main(argv=None):
     parser.add_argument(
         "sources", type=Path, nargs="+", help="ordered Markdown or a Pandoc JSON file"
     )
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument("-o", "--output", type=Path, help="write .html, .pdf or .json")
+    action.add_argument(
+        "--check",
+        action="store_true",
+        help="preflight the work and print its index without writing",
+    )
     parser.add_argument(
-        "-o", "--output", required=True, type=Path, help="write .html, .pdf or .json"
+        "--require-labels", action="store_true", help="require a stable ID on each numbered item"
     )
     parser.add_argument("--index", type=Path, help="write a separate JSON navigation index")
     parser.add_argument(
         "--target", choices=["html", "latex"], help="writer for JSON output (default html)"
     )
     parser.add_argument(
-        "--side-mm", type=float, default=10, help="left and right print margins in mm"
+        "--side-mm", type=float, help="left and right print margins in mm (default 10)"
     )
     parser.add_argument("--toc", action="store_true", help="include a table of contents")
     parser.add_argument("-B", "--preamble", type=Path, help="extra LaTeX header for PDF")

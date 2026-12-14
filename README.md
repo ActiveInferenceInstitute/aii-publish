@@ -14,6 +14,7 @@ the source identifiers stay fixed.
 | --- | --- | --- |
 | Follow a mathematical argument | HTML with MathML | Activate an equation link with the keyboard |
 | Review a print edition | PDF with XeLaTeX | Inspect long displays, margins and internal references |
+| Check a complete manuscript before rendering | JSON on standard output via `--check` | Find unresolved links and conflicting numbering passes |
 | Connect statements to source IDs | JSON index via `--index` | Check the label and number of each cited result |
 | Reuse the numbering pass in a template | Pandoc JSON via `-o work.json` | Select the final writer with `--target` |
 
@@ -52,6 +53,45 @@ directly in that environment. The same interface is available through
 `python -m aii_publish`. The output extension selects the writer. Supply
 sources in reading order and a different file for each output.
 
+## Check a whole manuscript before rendering
+
+Use the same resolved Markdown sources and chapter order as the final edition.
+List appendices too. For example, check the supplied work with the strict rule
+that every numbered item must have a stable identifier.
+
+```sh
+uv run --frozen aii-publish --check --require-labels examples/finite.md
+```
+
+For a larger work, replace the last argument with the ordered chapter paths or
+a single Pandoc JSON file from the reader. On success the command prints the
+navigation index and exits with status zero. It writes no files and runs no
+TeX engine or citation processor. An invalid work produces a diagnostic on
+standard error and exits with status one. Pass writer options only when
+rendering. Use `--require-labels` on the render command too if a missing
+identifier must stop publication.
+
+Two useful checks during migration are to run `--check` alone to inventory
+anonymous items with a null label, then add `--require-labels` to list the
+kinds and numbers needing an identifier. A number can change as chapters move.
+Choose identifiers that describe the underlying statement.
+
+The preflight also checks local fragment links to formalism identifiers and
+citations using prefixes declared by statement labels in the same work.
+For example, after `#rem:prior` labels a remark, `[@rem:prir]` fails even
+though `rem:` is a custom prefix. Keep such prefixes separate from bibliography
+keys. An unrelated citation like `[@ex:pandoc2020]` remains a citation when
+the work has no statement using `ex:`.
+
+The [template filter](https://github.com/docxology/template/blob/daa3a7d0b5880eb8a542a8f59021cac3ef4dd20f/infrastructure/rendering/formalism.lua)
+can warn and preserve an undeclared citation as literal text. Run the preflight
+on the original assembled source before applying the chosen filter. A successful
+preflight covers the shared syntax described here. It does not test a template's
+custom classes, counter resets, bibliography, figures or rendered page layout.
+For native TeX statements and standalone multiline environments such as
+`align`, the check requests a native adapter. Keep their existing production
+path and verify those counters in the native edition.
+
 ## Write once, cite by identifier
 
 ```markdown
@@ -76,6 +116,7 @@ Avoid using reserved prefixes for bibliography entries.
 | Markdown source | Reserved prefix | Displayed reference |
 | --- | --- | --- |
 | `$$...$$ {#eq:sum}` | `eq:` | Equation (1) |
+| `.assumption` | `asm:` | Assumption 1 |
 | `.definition` | `def:` | Definition 1 |
 | `.theorem` | `thm:` | Theorem 1 |
 | `.proposition` | `prop:` | Proposition 1 |
@@ -97,12 +138,17 @@ throughout the document, including headings. Duplicate identifiers, conflicting
 labels, unresolved formalism citations, manual display tags and ambiguous
 statement classes fail the build. A single `aligned` environment inside a
 display receives one number. Use separate displays for distinct references.
+Numbered statement classes conflict with `.theorem-box` and `.unnumbered`.
+Use the original source before adding template markers. Reusing a generated
+equation span or an already numbered statement can otherwise duplicate its number.
 
 ### Existing manuscript conventions
 
 - A native `\begin{equation}\label{eq:loss} ... \end{equation}` on its own
   is numbered in the same sequence. In prose, `\eqref{eq:loss}` yields a
-  linked parenthesized number. Native TeX support is limited to the single
+  linked parenthesized number. A standalone `\ref{eq:loss}` or
+  `\ref{def:cue}` in prose links to the bare number of a declared item.
+  Native TeX support is limited to the single
   equation environment and these explicit references. General TeX macros
   and multiline environments may require a native preprocessor.
 - A labelled heading like `### Definition: Fixpoint semantics {#def:fixpoint}`
@@ -141,7 +187,8 @@ Never feed the same numbered tree through two equation filters.
 
 The Python API `aii_publish.number_document(tree, target="html")` takes a
 Pandoc JSON object and returns a new tree and an index. The source object is
-unchanged. For example, the final equation in the sample has this record
+unchanged. Use `preflight=True` and `require_labels=True` for the corresponding
+checks. For example, the final equation in the sample has this record
 inside the index's `formalisms` array.
 
 ```json
