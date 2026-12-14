@@ -1,10 +1,25 @@
 # Working on aii-publish
 
-Exercise Markdown and TeX separately with Pandoc. Install XeLaTeX and pdftotext to check print output too. Preserve cross-references, published equation numbers and authored chapter titles.
+## Follow a statement through the build
 
-## Check a change
+1. Reproduce the source form in [the publication tests](tests/test_publication.py). Include an earlier reference, the target and another statement kind. Exercise the actual Pandoc reader.
+2. Handle legacy block syntax in [fences.py](src/aii_publish/fences.py). Keep counter allocation, identifier checks and reference resolution in [numbering.py](src/aii_publish/numbering.py). Writer choices and print geometry belong in [cli.py](src/aii_publish/cli.py).
+3. Insert a display before the target in a temporary copy. Check the index, HTML link destinations and TeX tags. Only the affected counter and its local references should move. Preserve literal code, quoted external numbers, authored chapter names and citation keys.
+4. Add a refusal test for malformed or ambiguous inputs. Use separate source and output paths. Keep one numbering pass per document.
 
-Use Python 3.11 and 3.15. Run these commands at the repository root with uv.
+## Check print and web output
+
+Install Pandoc before testing. The PDF test requires XeLaTeX, AMS fonts and Poppler’s `pdftotext`. Review skips before making a print claim.
+
+```sh
+uv run --frozen pytest -q -rs tests/test_publication.py -k 'insertion or native_tex or html or pdf'
+```
+
+Build the [worked example](README.md#build-the-example) from trusted sources. Inspect the MathML, heading subtitles, contents links, long expressions and physical margins. Keep screenshots and generated editions outside the checkout.
+
+## Run the full checks
+
+Run from the checkout root with uv. Repeat with Python 3.11 and 3.15 using separate project environments. The [verification workflow](.github/workflows/verify.yml) defines the matrix.
 
 ```sh
 uv lock --check
@@ -16,4 +31,4 @@ uv run --frozen pytest --cov=aii_publish --cov-fail-under=75 --durations=5
 uv build --wheel
 ```
 
-Keep the CLI examples runnable offline once installed. Add a regression test for each behavior change. Keep generated reports outside the source tree. Review each dependency change against the locked baseline, run both interpreter versions, then compare representative outputs. A dependency proposal alone cannot establish scientific equivalence.
+Add a regression test for each behavior change. Keep the examples runnable offline after installation. Compare a dependency update with the locked baseline on both interpreters and retain the commands, versions and observed changes.
