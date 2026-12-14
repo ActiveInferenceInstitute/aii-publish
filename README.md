@@ -14,6 +14,7 @@ the source identifiers stay fixed.
 | --- | --- | --- |
 | Follow a mathematical argument | HTML with MathML | Activate an equation link with the keyboard |
 | Review a print edition | PDF with XeLaTeX | Inspect long displays, margins and internal references |
+| Inspect a delivered PDF | [Edition report](docs/pdf-review.md) via `aii-pdf-audit` | Check the digest, structure, warnings and opening pages |
 | Check a complete manuscript before rendering | JSON on standard output via `--check` | Find unresolved links and conflicting numbering passes |
 | Connect statements to source IDs | JSON index via `--index` | Check the label and number of each cited result |
 | Reuse the numbering pass in a template | Pandoc JSON via `-o work.json` | Select the final writer with `--target` |
@@ -47,6 +48,17 @@ For print, keep the same shell session and use the PDF toolchain above.
 ```sh
 uv run --frozen aii-publish examples/finite.md --toc --side-mm 10 -o "$out/finite.pdf"
 ```
+
+With Poppler's `pdfinfo` and `pdfimages` installed, inspect the file you just
+generated. The command also accepts local PDFs made by other renderers.
+
+```sh
+uv run --frozen aii-pdf-audit "$out/finite.pdf" > "$out/review.json"
+```
+
+[Read the edition report](docs/pdf-review.md) before making accessibility
+claims. A successful default audit means the tools could inspect the PDF.
+The simple XeLaTeX example can produce an untagged edition.
 
 Alternatively install with `python -m pip install .` and call `aii-publish`
 directly in that environment. The same interface is available through
