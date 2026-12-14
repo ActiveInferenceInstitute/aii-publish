@@ -68,8 +68,10 @@ a single Pandoc JSON file from the reader. On success the command prints the
 navigation index and exits with status zero. It writes no files and runs no
 TeX engine or citation processor. An invalid work produces a diagnostic on
 standard error and exits with status one. Pass writer options only when
-rendering. Use `--require-labels` on the render command too if a missing
-identifier must stop publication.
+rendering. Both HTML and PDF builds run this preflight on the source they
+actually receive. If a check fails, the existing edition and its index stay
+intact. Add `--require-labels` to the render command when every numbered
+item needs an identifier.
 
 Two useful checks during migration are to run `--check` alone to inventory
 anonymous items with a null label, then add `--require-labels` to list the
@@ -83,14 +85,23 @@ though `rem:` is a custom prefix. Keep such prefixes separate from bibliography
 keys. An unrelated citation like `[@ex:pandoc2020]` remains a citation when
 the work has no statement using `ex:`.
 
+For links within a manuscript, `[the cost](#eq%3Acost)` and
+`[the cost](#eq:cost)` both require a target named `eq:cost`. The publisher
+decodes the fragment once and sends the exact ID to both writers so the LaTeX
+link matches its label. It preserves link text, titles, unrelated fragments and
+links to other documents such as `notes.html#eq%3Acost`.
+
 The [template filter](https://github.com/docxology/template/blob/daa3a7d0b5880eb8a542a8f59021cac3ef4dd20f/infrastructure/rendering/formalism.lua)
 can warn and preserve an undeclared citation as literal text. Run the preflight
 on the original assembled source before applying the chosen filter. A successful
 preflight covers the shared syntax described here. It does not test a template's
 custom classes, counter resets, bibliography, figures or rendered page layout.
-For native TeX statements and standalone multiline environments such as
-`align`, the check requests a native adapter. Keep their existing production
-path and verify those counters in the native edition.
+Pandoc can silently omit raw TeX from HTML. The preflight requests a native
+adapter for known statement environments such as `theorem`, their proofs
+(`proof`) and standalone multiline environments such as `align`. Convert
+them to supported Markdown before numbering or keep the native production
+path and verify the results there. Arbitrary TeX commands and environments
+outside this vocabulary still need review.
 
 ## Write once, cite by identifier
 
@@ -185,10 +196,17 @@ writer. A separate host filter may still be needed for figures, tables and
 section references. Assign one numbering mechanism to each type of statement.
 Never feed the same numbered tree through two equation filters.
 
+By default, `-o work.json` stages a tree for downstream processing. It
+can retain raw TeX statements for a native adapter. Its index covers only
+items numbered by this pass. Use `--check` on the assembled source before
+staging when your template allows anonymous items. Add `--require-labels`
+to the JSON command to run preflight and enforce labels in one pass.
+
 The Python API `aii_publish.number_document(tree, target="html")` takes a
 Pandoc JSON object and returns a new tree and an index. The source object is
-unchanged. Use `preflight=True` and `require_labels=True` for the corresponding
-checks. For example, the final equation in the sample has this record
+unchanged. Like JSON staging, the API defaults to adapter mode. Set
+`preflight=True` before final rendering. Setting `require_labels=True`
+also enables preflight. For example, the final equation in the sample has this record
 inside the index's `formalisms` array.
 
 ```json

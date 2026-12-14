@@ -3,6 +3,7 @@
 import re
 from collections import Counter
 from copy import deepcopy
+from urllib.parse import unquote
 
 from .fences import legacy_div, opening
 
@@ -27,10 +28,18 @@ LABEL = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]*")
 NATIVE = re.compile(r"\s*\\begin\{equation\}(.*?)\\end\{equation\}\s*", re.DOTALL)
 LABEL_TEX = re.compile(r"\\label\{([^}]+)\}")
 LABEL_MD = re.compile(r"\{#([^}]+)\}([.,!?;:]?)")
-EQREF = re.compile(r"\\eqref\{([^}]+)\}")
-REF = re.compile(r"\\ref\{([^}]+)\}")
-NATIVE_ENV = re.compile(r"\\begin\{([a-zA-Z]+)\*?\}")
-NATIVE_KINDS = set(KINDS) | {"align", "alignat", "flalign", "gather", "multline", "eqnarray"}
+EQREF = re.compile(r"\\eqref\s*\{([^}]+)\}")
+REF = re.compile(r"\\ref\s*\{([^}]+)\}")
+NATIVE_ENV = re.compile(r"\\begin\s*\{([a-zA-Z]+)\*?\}")
+NATIVE_KINDS = set(KINDS) | {
+    "proof",
+    "align",
+    "alignat",
+    "flalign",
+    "gather",
+    "multline",
+    "eqnarray",
+}
 SPACE = {"t": "Space"}
 TEX = {"latex", "tex"}
 
@@ -253,6 +262,18 @@ class Numbering:
             result.extend(c["citationSuffix"])
         return result
 
+    def resolve_fragment(self, target):
+        href, _ = target
+        if not href.startswith("#"):
+            return
+        # Pandoc escapes percent signs in TeX reference keys. Use the actual
+        # label for both writers, leaving author text, titles and other URLs intact.
+        label = unquote(href[1:])
+        if label in self.labels:
+            target[0] = "#" + label
+        elif self.preflight and self.claimed(label):
+            self.reference(label)
+
     def resolve(self, value):
         if isinstance(value, dict):
             return {key: self.resolve(child) for key, child in value.items()}
@@ -261,10 +282,8 @@ class Numbering:
         result = []
         for item in value:
             if isinstance(item, dict):
-                if item.get("t") == "Link" and self.preflight:
-                    href = item["c"][2][0]
-                    if href.startswith("#") and self.claimed(href[1:]):
-                        self.reference(href[1:])
+                if item.get("t") == "Link":
+                    self.resolve_fragment(item["c"][2])
                 if item.get("t") == "Cite":
                     result.extend(self.citations(item))
                     continue
@@ -283,8 +302,12 @@ class Numbering:
 
 
 def number_document(document, target="html", *, preflight=False, require_labels=False):
-    """Return a numbered Pandoc tree and index without mutating the input."""
-    numbering = Numbering(target, preflight=preflight)
+    """Return a numbered tree and index without mutating the Pandoc input.
+
+    Preflight before final rendering. Requiring labels implies preflight so
+    unsupported native statements cannot silently bypass the label check.
+    """
+    numbering = Numbering(target, preflight=preflight or require_labels)
     output = deepcopy(document)
     output["blocks"] = numbering.resolve(numbering.collect(output["blocks"]))
     if require_labels:
