@@ -18,7 +18,7 @@ aii-publish = "aii_publish.cli:main"
 where = ["src"]
 
 [dependency-groups]
-dev = ["pytest>=8.3,<10", "pytest-cov>=6,<9", "mypy>=1.15,<2", "ruff>=0.12,<1"]
+dev = ["pytest>=8.3,<10", "pytest-cov>=6,<9", "mypy>=1.15,<3", "ruff>=0.12,<1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
