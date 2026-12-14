@@ -1,0 +1,11 @@
+{
+  "schema": "aii-readiness/v1",
+  "repo": "ActiveInferenceInstitute/aii-publish",
+  "tier": "python-library",
+  "standard_version": "1.1.0",
+  "baseline": {
+    "commit": "b8f9cb161f6440772191d8bd61a1efc9fa42b86d",
+    "measured_at": "2026-12-13"
+  },
+  "waivers": []
+}
