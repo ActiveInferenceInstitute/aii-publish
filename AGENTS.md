@@ -7,6 +7,15 @@
 3. Insert a display before the target in a temporary copy. Check the index, HTML link destinations and TeX tags. Only the affected counter and its local references should move. Preserve literal code, quoted external numbers, authored chapter names and citation keys.
 4. Add a refusal test for malformed or ambiguous inputs. Use separate source and output paths. Keep one numbering pass per document.
 
+## Preflight an assembled source
+
+Run `uv run --frozen aii-publish --check --require-labels examples/finite.md`.
+For a multi-chapter work, replace the example with all resolved sources in
+reading order and compare the resulting index to the publication index.
+Exercise a forward citation, a local link with a missing target and a second
+numbering attempt. Preserve the native build when a work requires a TeX
+adapter. Record those cases separately from broken references.
+
 ## Check print and web output
 
 Install Pandoc before testing. The PDF test requires XeLaTeX, AMS fonts and Poppler’s `pdftotext`. Review skips before making a print claim.

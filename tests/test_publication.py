@@ -247,3 +247,121 @@ No extra labels.
 def test_unclosed_legacy_fence():
     with pytest.raises(ValueError, match="unclosed"):
         number_document(parse("::: proposition {#prop:empty}\nMissing delimiter."))
+
+
+def test_check_across_chapters_and_insertion(tmp_path, capsys):
+    first = tmp_path / "z.md"
+    last = tmp_path / "a.md"
+    first.write_text(r"""
+See [@asm:prior], [@eq:cue], [again](#eq:cue) and model [@ex:pandoc2020].
+
+Literal `[@eq:no]`, Equation (32), [external](other.html#eq:no).
+
+::: {.assumption #asm:prior}
+The prior has full support.
+:::
+""")
+    src = r"""
+$$p(o)$$ {#eq:cue}
+"""
+    for order, intro in enumerate(["", "$$q(s)$$ {#eq:q}\n\n"], 1):
+        last.write_text(intro + src)
+        assert main(["--check", "--require-labels", str(first), str(last)]) == 0
+        index = json.loads(capsys.readouterr().out)
+        assert index["formalisms"][0] == {"kind": "assumption", "number": 1, "label": "asm:prior"}
+        assert index["formalisms"][-1] == {"kind": "equation", "number": order, "label": "eq:cue"}
+        assert set(tmp_path.iterdir()) == {first, last}
+        tex, same = number_document(parse(first.read_text() + "\n\n" + last.read_text()), "latex")
+        assert same == index
+        assert r"\tag{" + str(order) + r"}\label{eq:cue}" in str(
+            list(nodes(tex, "RawInline"))[-1][1]
+        )
+        assert [item[2][0] for item in nodes(tex, "Link")][:3] == [
+            "#asm:prior",
+            "#eq:cue",
+            "#eq:cue",
+        ]
+
+
+def test_strict_labels_gate_protects_existing_edition(tmp_path, capsys):
+    src = tmp_path / "paper.md"
+    src.write_text("$$a$$\n\n::: {.definition}\nCue\n:::\n\n$$b$$")
+    assert main(["--check", str(src)]) == 0
+    assert len(json.loads(capsys.readouterr().out)["formalisms"]) == 3
+    output = tmp_path / "paper.html"
+    output.write_text("existing edition")
+    for mode in (["--check"], ["-o", str(output)]):
+        assert main([*mode, "--require-labels", str(src)]) == 1
+        captured = capsys.readouterr()
+        assert not captured.out
+        assert "equation 1" in captured.err and "definition 1" in captured.err
+        assert "equation 2" in captured.err
+        assert output.read_text() == "existing edition"
+
+
+@pytest.mark.parametrize(
+    ("src", "message"),
+    [
+        ("[missing](#eq:bad)", "eq:bad"),
+        ("::: {.remark #rem:x}\nBody\n:::\n\n[@rem:bad]", "rem:bad"),
+        ("::: {.theorem-box .definition #def:x}\n**Definition 3**\n:::", "theorem-box"),
+        ("::: {.assumption .unnumbered #asm:x}\nX\n:::", "unnumbered"),
+        (r"\begin{theorem}Claim\end{theorem}", "theorem"),
+        (r"\begin{align*}x &= y\end{align*}", "align"),
+        (r"See \ref{eq:missing}.", "eq:missing"),
+        ("$$x$$ {#eq:x}\n\n$$y$$ {#eq:x}", "duplicate"),
+        ("See [@eq:bad].", "unresolved"),
+    ],
+)
+def test_preflight_refuses_ambiguous_or_unresolved_work(tmp_path, capsys, src, message):
+    path = tmp_path / "raw.json"
+    path.write_text(json.dumps(parse(src)))
+    assert main(["--check", str(path)]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and message in captured.err
+
+
+def test_preflight_does_not_write_index_or_read_a_numbered_tree(tmp_path, capsys):
+    path = tmp_path / "already-numbered.json"
+    path.write_text(json.dumps(number_document(parse("$$x$$ {#eq:x}"))[0]))
+    assert main(["--check", str(path)]) == 1
+    assert "aii-equation" in capsys.readouterr().err
+    index = tmp_path / "index.json"
+    assert main(["--check", "--index", str(index), str(EXAMPLE)]) == 1
+    assert not index.exists()
+
+
+def test_do_not_number_a_div_twice():
+    source = parse("::: {.assumption #asm:finite}\nFinite support.\n:::")
+    first, _ = number_document(source)
+    with pytest.raises(ValueError, match="already numbered"):
+        number_document(first)
+
+
+def test_native_refs_distinguish_numeric_from_parenthesized(tmp_path):
+    source = tmp_path / "refs.md"
+    source.write_text(r"""
+Numbers \ref{asm:positive}, \ref{eq:x}, \eqref{eq:x}. See \ref{sec:appendix}.
+
+::: {.assumption #asm:positive}
+Positive probability.
+:::
+
+$$q(s)$$ {#eq:x}
+""")
+    for writer in ("html", "latex"):
+        out, _ = number_document(parse(source.read_text()), writer, preflight=True)
+        links = list(nodes(out, "Link"))
+        assert [link[1][0]["c"] for link in links] == ["1", "1", "(1)"]
+        assert [link[2][0] for link in links] == ["#asm:positive", "#eq:x", "#eq:x"]
+        assert r"\ref{sec:appendix}" in [item[1] for item in nodes(out, "RawInline")]
+
+
+def test_check_refuses_invalid_document_shape_and_writer_options(tmp_path):
+    source = tmp_path / "broken.json"
+    source.write_text('{"pandoc-api-version": [], "meta": {}, "blocks": null}')
+    assert main(["--check", str(source)]) == 1
+    assert main(["--check", "--side-mm", "5", str(EXAMPLE)]) == 1
+    with pytest.raises(SystemExit) as exc:
+        main(["--check", "-o", str(tmp_path / "edition.pdf"), str(EXAMPLE)])
+    assert exc.value.code == 2
