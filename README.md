@@ -221,3 +221,7 @@ Tests use real Pandoc parses, citation insertion and conflict cases, and
 compare Markdown and native TeX output. With XeLaTeX and Poppler's
 `pdftotext` installed the print test also measures left and right text
 positions in the sample PDF. See [AGENTS.md](AGENTS.md) for the full checks.
+
+## Active Inference Skills
+
+See the [repository skill bundle](skills/README.md) for portable procedures, pinned sources, and installation instructions.
