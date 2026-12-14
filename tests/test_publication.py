@@ -303,12 +303,17 @@ def test_strict_labels_gate_protects_existing_edition(tmp_path, capsys):
     ("src", "message"),
     [
         ("[missing](#eq:bad)", "eq:bad"),
+        ("[missing](#eq%3Abad)", "eq:bad"),
         ("::: {.remark #rem:x}\nBody\n:::\n\n[@rem:bad]", "rem:bad"),
         ("::: {.theorem-box .definition #def:x}\n**Definition 3**\n:::", "theorem-box"),
         ("::: {.assumption .unnumbered #asm:x}\nX\n:::", "unnumbered"),
         (r"\begin{theorem}Claim\end{theorem}", "theorem"),
+        (r"\begin{proof}Derivation\end{proof}", "proof"),
+        (r"\begin {theorem*}Claim\end {theorem*}", "theorem"),
         (r"\begin{align*}x &= y\end{align*}", "align"),
         (r"See \ref{eq:missing}.", "eq:missing"),
+        (r"See \ref {eq:missing}.", "eq:missing"),
+        (r"See \eqref {eq:missing}.", "eq:missing"),
         ("$$x$$ {#eq:x}\n\n$$y$$ {#eq:x}", "duplicate"),
         ("See [@eq:bad].", "unresolved"),
     ],
@@ -319,6 +324,59 @@ def test_preflight_refuses_ambiguous_or_unresolved_work(tmp_path, capsys, src, m
     assert main(["--check", str(path)]) == 1
     captured = capsys.readouterr()
     assert not captured.out and message in captured.err
+    index = tmp_path / "index.json"
+    index.write_text("old index")
+    for suffix in ("html", "pdf", "json"):
+        output = tmp_path / f"edition.{suffix}"
+        output.write_text("old edition")
+        flags = ["--require-labels"] if suffix == "json" else []
+        assert main([str(path), *flags, "-o", str(output), "--index", str(index)]) == 1
+        assert capsys.readouterr() == captured
+        assert output.read_text() == "old edition"
+        assert index.read_text() == "old index"
+
+
+def test_native_adapter_can_stage_json_before_strict_check(tmp_path, capsys):
+    source = tmp_path / "native.md"
+    source.write_text(r"\begin{theorem}Retain this result.\end{theorem}")
+    output = tmp_path / "stage.json"
+    assert main([str(source), "--target", "latex", "-o", str(output)]) == 0
+    staged = output.read_bytes()
+    assert next(nodes(json.loads(staged), "RawBlock"))[1] == source.read_text()
+    for dest in (output, tmp_path / "work.html"):
+        assert main([str(source), "--require-labels", "-o", str(dest)]) == 1
+        assert "native theorem needs a TeX adapter" in capsys.readouterr().err
+    assert output.read_bytes() == staged
+    with pytest.raises(ValueError, match="native theorem needs a TeX adapter"):
+        number_document(parse(source.read_text()), "latex", require_labels=True)
+
+
+def test_encoded_forward_links_keep_authored_text_and_resolve_in_both_writers(tmp_path):
+    source = tmp_path / "links.md"
+    source.write_text(r"""
+See [the cost](#eq%3Aco%73t "see equation") and [elsewhere](other.html#eq%3Amissing).
+Keep `[literal](#eq%3Amissing)` and [section](#a%20heading).
+
+$$F$$ {#eq:cost}
+""")
+    doc = parse(source.read_text())
+    tree, _ = number_document(doc, "latex", preflight=True)
+    assert [link[2] for link in nodes(tree, "Link")] == [
+        ["#eq:cost", "see equation"],
+        ["other.html#eq%3Amissing", ""],
+        ["#a%20heading", ""],
+    ]
+    assert next(nodes(doc, "Link"))[2][0] == "#eq%3Aco%73t"
+    assert next(nodes(tree, "Code"))[1] == "[literal](#eq%3Amissing)"
+    latex = subprocess.check_output(
+        ["pandoc", "-f", "json", "-t", "latex"], input=json.dumps(tree).encode()
+    ).decode()
+    assert r"\hyperref[eq:cost]{the cost}" in latex
+    assert r"\tag{1}\label{eq:cost}" in latex
+    edition = tmp_path / "work.html"
+    assert main([str(source), "-o", str(edition)]) == 0
+    html = " ".join(edition.read_text().split())
+    assert 'href="#eq:cost"' in html and 'id="eq:cost"' in html and ">the cost</a>" in html
 
 
 def test_preflight_does_not_write_index_or_read_a_numbered_tree(tmp_path, capsys):
@@ -341,7 +399,7 @@ def test_do_not_number_a_div_twice():
 def test_native_refs_distinguish_numeric_from_parenthesized(tmp_path):
     source = tmp_path / "refs.md"
     source.write_text(r"""
-Numbers \ref{asm:positive}, \ref{eq:x}, \eqref{eq:x}. See \ref{sec:appendix}.
+Numbers \ref{asm:positive}, \ref {eq:x}, \eqref {eq:x}. See \ref{sec:appendix}.
 
 ::: {.assumption #asm:positive}
 Positive probability.

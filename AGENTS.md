@@ -16,6 +16,13 @@ Exercise a forward citation, a local link with a missing target and a second
 numbering attempt. Preserve the native build when a work requires a TeX
 adapter. Record those cases separately from broken references.
 
+Compare the same invalid source across `--check`, direct HTML, direct PDF
+and JSON with `--require-labels`. Expect matching diagnostics and unchanged
+edition and index bytes. Stage a native theorem as plain JSON and verify
+that the downstream adapter still receives the full block. Check one
+percent-encoded local fragment in real HTML and LaTeX. Its destination must
+equal the authored target ID in both writers.
+
 ## Check print and web output
 
 Install Pandoc before testing. The PDF test requires XeLaTeX, AMS fonts and Poppler’s `pdftotext`. Review skips before making a print claim.
