@@ -1,0 +1,58 @@
+{
+  "schema": "aii-host-skill-bundle/v1",
+  "host_repository": "ActiveInferenceInstitute/aii-publish",
+  "host_baseline": "077b877b2be72bd6bf791c0a5f3e8071feb71d13",
+  "skills_source": {
+    "repository": "ActiveInferenceInstitute/aii-active-inference-skills",
+    "commit": "7fc3aef6614904ac8ed0aef909f3a2ab681b8e5e"
+  },
+  "selected_ids": [
+    "aii-reproduce-artifact",
+    "aii-trace-research-claim"
+  ],
+  "selection": {
+    "repository": "ActiveInferenceInstitute/aii-publish",
+    "revision": "077b877b2be72bd6bf791c0a5f3e8071feb71d13",
+    "url": "https://github.com/ActiveInferenceInstitute/aii-publish/blob/077b877b2be72bd6bf791c0a5f3e8071feb71d13/README.md",
+    "direct_skills": [
+      "aii-reproduce-artifact"
+    ],
+    "prerequisite_skills": [
+      "aii-trace-research-claim"
+    ],
+    "routes": [
+      {
+        "route_id": "aii-publish-source-preflight",
+        "revision": "077b877b2be72bd6bf791c0a5f3e8071feb71d13",
+        "url": "https://github.com/ActiveInferenceInstitute/aii-publish/blob/077b877b2be72bd6bf791c0a5f3e8071feb71d13/README.md",
+        "runtime": "local",
+        "skills": [
+          "aii-reproduce-artifact"
+        ],
+        "qualification": "reference",
+        "run_ids": []
+      },
+      {
+        "route_id": "repo-1495644982",
+        "revision": "077b877b2be72bd6bf791c0a5f3e8071feb71d13",
+        "url": "https://github.com/ActiveInferenceInstitute/aii-publish/blob/077b877b2be72bd6bf791c0a5f3e8071feb71d13/README.md",
+        "runtime": null,
+        "skills": [
+          "aii-reproduce-artifact"
+        ],
+        "qualification": "reference",
+        "run_ids": []
+      }
+    ]
+  },
+  "host_guides": {
+    "aii-reproduce-artifact/AGENTS.md": "d40ade0533496ae4855e712bfa99bd021d511b5b048aa2bb44e508b59345da50",
+    "aii-reproduce-artifact/README.md": "129bf9825f4d11602e08f87fd8f79d552a1df1bafcf5306f6e3d927eca9ad19b",
+    "aii-reproduce-artifact/references/AGENTS.md": "671d4dc35f8123e22ed634c6b63200887add0a672c3664b524decd453462e3e0",
+    "aii-reproduce-artifact/references/README.md": "a15002e158e20fb66b421ab9b9cd10cc164524fc567d7b09eef48cb43ba8f4bf",
+    "aii-trace-research-claim/AGENTS.md": "aacc00352aa30246df4af208305ee3e3fc4550ecdcfd3c1c1c3d32c22123c30c",
+    "aii-trace-research-claim/README.md": "b536fd322e49aca5023ed7e433389faa680bcc4e5f5d2286d5bd54e8e14cd099",
+    "aii-trace-research-claim/references/AGENTS.md": "1ae5ce02e68eea97144e276b3d34c74b62a666d196e13b0d1e678ec0a7db7891",
+    "aii-trace-research-claim/references/README.md": "0ca1a6788346aaf8ef1c316fdbdeda4a4b2d6f6fa254cbf7bdff9270d82d9747"
+  }
+}
