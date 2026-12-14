@@ -9,6 +9,7 @@ from .fences import legacy_div, opening
 # These are reserved citation namespaces, not substring matches on bibliography keys.
 KINDS = {
     "equation": "eq",
+    "assumption": "asm",
     "definition": "def",
     "theorem": "thm",
     "proposition": "prop",
@@ -27,6 +28,9 @@ NATIVE = re.compile(r"\s*\\begin\{equation\}(.*?)\\end\{equation\}\s*", re.DOTAL
 LABEL_TEX = re.compile(r"\\label\{([^}]+)\}")
 LABEL_MD = re.compile(r"\{#([^}]+)\}([.,!?;:]?)")
 EQREF = re.compile(r"\\eqref\{([^}]+)\}")
+REF = re.compile(r"\\ref\{([^}]+)\}")
+NATIVE_ENV = re.compile(r"\\begin\{([a-zA-Z]+)\*?\}")
+NATIVE_KINDS = set(KINDS) | {"align", "alignat", "flalign", "gather", "multline", "eqnarray"}
 SPACE = {"t": "Space"}
 TEX = {"latex", "tex"}
 
@@ -64,10 +68,12 @@ def tex_text(item):
 
 
 class Numbering:
-    def __init__(self, target):
+    def __init__(self, target, *, preflight=False):
         if target not in {"html", "latex"}:
             raise ValueError("target must be html or latex")
         self.target = target
+        self.preflight = preflight
+        self.prefixes = set(PREFIXES)
         self.counts: Counter[str] = Counter()
         self.identifiers = set()
         self.labels = {}
@@ -86,6 +92,9 @@ class Numbering:
             prefix = label.partition(":")[0]
             if ":" in label and PREFIXES.get(prefix, kind) != kind:
                 raise ValueError(f"wrong prefix on {kind} {label!r}")
+            # A template filter can claim a custom prefix once a statement declares it.
+            if self.preflight and ":" in label and kind != "equation" and prefix.isalpha():
+                self.prefixes.add(prefix)
             self.reserve(label)
         self.counts[kind] += 1
         record = {"kind": kind, "number": self.counts[kind], "label": label or None}
@@ -123,7 +132,18 @@ class Numbering:
             if not kinds:
                 self.reserve(label)
                 return
+            for conflict in ("theorem-box", "unnumbered"):
+                if conflict in classes:
+                    raise ValueError(f"{conflict} conflicts with automatic numbering on {label!r}")
             kind = kinds[0]
+            if blocks and blocks[0]["t"] in {"Para", "Plain"}:
+                first = blocks[0]["c"]
+                if (
+                    first
+                    and first[0]["t"] == "Strong"
+                    and re.match(rf"^{kind.title()}\s+\d+\b", plain_text(first[0]))
+                ):
+                    raise ValueError(f"already numbered {kind} on {label!r}")
             n = self.register(kind, label)
             title = dict(attrs).get("title", "").strip()
             name = f"{kind.title()} {n}" + (f" ({title})" if title else "")
@@ -133,6 +153,8 @@ class Numbering:
             else:
                 blocks.insert(0, node("Para", [marker]))
         elif tag in {"Span", "CodeBlock", "Link", "Image", "Code", "Table", "Figure"}:
+            if tag == "Span" and "aii-equation" in item["c"][0][1]:
+                raise ValueError("already numbered aii-equation span, supply the source tree")
             self.reserve(item["c"][0][0])
 
     def equation(self, source, label, block=False):
@@ -190,23 +212,27 @@ class Numbering:
                     continue
                 if r"\begin{equation}" in tex:
                     raise ValueError("isolate each native equation as its own block")
+                if self.preflight and tex:
+                    for env in NATIVE_ENV.findall(tex):
+                        if env in NATIVE_KINDS:
+                            raise ValueError(f"native {env} needs a TeX adapter before numbering")
             result.append(self.collect(item))
         return result
 
-    def reference(self, label, bare=False):
+    def reference(self, label, style="citation"):
         record = self.labels.get(label)
         if not record:
             raise ValueError(f"unresolved formalism reference {label!r}")
         kind, n = record["kind"], record["number"]
-        if bare and kind != "equation":
+        if style == "eqref" and kind != "equation":
             raise ValueError(f"expected an equation for {label!r}")
         number = f"({n})" if kind == "equation" else str(n)
-        text = number if bare else f"{kind.title()} {number}"
+        text = {"eqref": number, "ref": str(n), "citation": f"{kind.title()} {number}"}[style]
         return node("Link", [["", [], []], [string(text)], ["#" + label, ""]])
 
     def claimed(self, key):
         prefix, colon, _ = key.partition(":")
-        return key in self.labels or (colon and prefix in PREFIXES)
+        return key in self.labels or (colon and prefix in self.prefixes)
 
     def citations(self, item):
         citations = item["c"][0]
@@ -235,20 +261,38 @@ class Numbering:
         result = []
         for item in value:
             if isinstance(item, dict):
+                if item.get("t") == "Link" and self.preflight:
+                    href = item["c"][2][0]
+                    if href.startswith("#") and self.claimed(href[1:]):
+                        self.reference(href[1:])
                 if item.get("t") == "Cite":
                     result.extend(self.citations(item))
                     continue
                 if match := EQREF.fullmatch(tex_text(item)):
-                    link = self.reference(match[1], bare=True)
+                    link = self.reference(match[1], "eqref")
                     result.append(node("Para", [link]) if item["t"] == "RawBlock" else link)
                     continue
+                if match := REF.fullmatch(tex_text(item)):
+                    label = match[1]
+                    if label in self.labels or (self.preflight and self.claimed(label)):
+                        link = self.reference(label, "ref")
+                        result.append(node("Para", [link]) if item["t"] == "RawBlock" else link)
+                        continue
             result.append(self.resolve(item))
         return result
 
 
-def number_document(document, target="html"):
+def number_document(document, target="html", *, preflight=False, require_labels=False):
     """Return a numbered Pandoc tree and index without mutating the input."""
-    numbering = Numbering(target)
+    numbering = Numbering(target, preflight=preflight)
     output = deepcopy(document)
     output["blocks"] = numbering.resolve(numbering.collect(output["blocks"]))
+    if require_labels:
+        missing = [
+            f"{item['kind']} {item['number']}"
+            for item in numbering.index["formalisms"]
+            if not item["label"]
+        ]
+        if missing:
+            raise ValueError("missing labels on " + ", ".join(missing))
     return output, numbering.index
