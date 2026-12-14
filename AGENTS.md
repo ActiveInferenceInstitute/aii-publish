@@ -33,6 +33,17 @@ uv run --frozen pytest -q -rs tests/test_publication.py -k 'insertion or native_
 
 Build the [worked example](README.md#build-the-example) from trusted sources. Inspect the MathML, heading subtitles, contents links, long expressions and physical margins. Keep screenshots and generated editions outside the checkout.
 
+## Inspect the delivered PDF
+
+Use [the review procedure](docs/pdf-review.md) on the exact edition. Keep
+observations about PDF tags and raster dimensions separate from manual
+judgments about descriptions and reading order. The
+[inspector tests](tests/test_pdf_audit.py) generate small tagged and
+untagged PDFs and exercise Poppler directly. Install `pdfinfo` and
+`pdfimages`, then run `uv run --frozen pytest -q -rs tests/test_pdf_audit.py`.
+Record skipped probes. When updating Poppler, compare the same input digests,
+image counts, structure flags and diagnostics with the previous version.
+
 ## Run the full checks
 
 Run from the checkout root with uv. Repeat with Python 3.11 and 3.15 using separate project environments. The [verification workflow](.github/workflows/verify.yml) defines the matrix.
