@@ -1,0 +1,162 @@
+"""CLI for numbering one work in the declared source order."""
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from .numbering import number_document
+
+STYLE = """
+<style>
+@page { margin: 14mm SIDEmm 18mm; }
+html, body { color: black; background: white; }
+body { max-width: 74ch; margin: 0 auto; padding: 1.3em; font-size: 1.08em; line-height: 1.55; }
+a, a:visited { color: #9b1515; text-underline-offset: 0.15em; }
+a:focus-visible { outline: 2px solid black; }
+h1, h2, h3, h4, h5, h6 { line-height: 1.2; break-after: avoid; }
+.aii-equation { display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1em; align-items: center; margin: 1em 0; break-inside: avoid; }
+.aii-equation math, .aii-equation .math { max-width: 100%; overflow-x: auto; }
+.equation-number { font-variant-numeric: tabular-nums; }
+.theorem, .definition, .proposition, .lemma { padding-left: 1em; border-left: 2px solid black; }
+@media print {
+  body { max-width: none; padding: 0; font-size: 11pt; }
+  .aii-equation math, .aii-equation .math { overflow: visible; }
+}
+</style>
+"""
+
+
+def pandoc(options, data=None):
+    proc = subprocess.run(["pandoc", *options], input=data, stdout=subprocess.PIPE, check=False)
+    if proc.returncode:
+        raise ValueError(f"pandoc failed with status {proc.returncode}")
+    return proc.stdout
+
+
+def encode(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def render(doc, args, folder):
+    if args.output.suffix == ".json":
+        return encode(doc)
+    help_text = pandoc(["--help"])
+    no_highlight = (
+        "--syntax-highlighting=none" if b"--syntax-highlighting=" in help_text else "--no-highlight"
+    )
+    options = ["-f", "json", "-s", "--fail-if-warnings", no_highlight]
+    if args.toc:
+        options.append("--toc")
+    if args.bibliography:
+        options.extend(["--citeproc", "--bibliography", str(args.bibliography)])
+    resources = [str(p.resolve().parent) for p in args.sources]
+    options.extend(["--resource-path", os.pathsep.join([".", *dict.fromkeys(resources)])])
+    if args.output.suffix == ".html":
+        css = folder / "layout.html"
+        css.write_text(STYLE.replace("SIDE", str(args.side_mm)), encoding="utf-8")
+        if "title" not in doc["meta"] and "pagetitle" not in doc["meta"]:
+            options.extend(["-M", "pagetitle=" + args.sources[0].stem])
+        mathml = "--math-method=mathml" if b"--math-method=" in help_text else "--mathml"
+        return pandoc([*options, "-t", "html5", mathml, "-H", str(css)], encode(doc))
+    pdf = folder / "edition.pdf"
+    preamble = folder / "layout.tex"
+    preamble.write_text("\\usepackage{amsmath,amssymb}\n", encoding="utf-8")
+    geometry = f"left={args.side_mm}mm,right={args.side_mm}mm,top=14mm,bottom=18mm"
+    options.extend(
+        [
+            "-o",
+            str(pdf),
+            "--pdf-engine=xelatex",
+            "-V",
+            "papersize=a4",
+            "-V",
+            "fontsize=11pt",
+            "-V",
+            "geometry=" + geometry,
+            "-H",
+            str(preamble),
+        ]
+    )
+    if args.preamble:
+        options.extend(["-H", str(args.preamble)])
+    pandoc(options, encode(doc))
+    return pdf.read_bytes()
+
+
+def publish(args):
+    paths = args.sources + [p for p in (args.bibliography, args.preamble) if p]
+    outputs = [args.output] + ([args.index] if args.index else [])
+    if len({p.resolve() for p in outputs}) != len(outputs) or any(
+        p.resolve() in {s.resolve() for s in paths} for p in outputs
+    ):
+        raise ValueError("inputs, output and index must use distinct paths")
+    if args.output.suffix not in {".json", ".html", ".pdf"}:
+        raise ValueError("output must have suffix .json, .html or .pdf")
+    if not 5 <= args.side_mm <= 40:
+        raise ValueError("side margins must be between 5 and 40 mm")
+    if args.target and args.output.suffix != ".json":
+        raise ValueError("--target is only for JSON output")
+    if args.preamble and args.output.suffix != ".pdf":
+        raise ValueError("a TeX preamble requires PDF output")
+    if args.output.suffix == ".json" and (args.toc or args.bibliography):
+        raise ValueError("apply TOC and bibliography options at the final rendering stage")
+    if any(p.suffix == ".json" for p in args.sources):
+        if len(args.sources) != 1:
+            raise ValueError("provide one Pandoc JSON input or ordered Markdown files")
+        doc = json.loads(args.sources[0].read_bytes())
+    else:
+        doc = json.loads(
+            pandoc(
+                [
+                    "-f",
+                    "markdown",
+                    "-t",
+                    "json",
+                    "--fail-if-warnings",
+                    *[str(f.resolve()) for f in args.sources],
+                ]
+            )
+        )
+    if not isinstance(doc, dict) or not {"pandoc-api-version", "meta", "blocks"} <= doc.keys():
+        raise ValueError("expected a Pandoc JSON document")
+    target = args.target or ("latex" if args.output.suffix == ".pdf" else "html")
+    tree, index = number_document(doc, target)
+    with tempfile.TemporaryDirectory() as temporary:
+        data = render(tree, args, Path(temporary))
+    if args.index:
+        args.index.write_bytes(encode(index))
+    args.output.write_bytes(data)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "sources", type=Path, nargs="+", help="ordered Markdown or a Pandoc JSON file"
+    )
+    parser.add_argument(
+        "-o", "--output", required=True, type=Path, help="write .html, .pdf or .json"
+    )
+    parser.add_argument("--index", type=Path, help="write a separate JSON navigation index")
+    parser.add_argument(
+        "--target", choices=["html", "latex"], help="writer for JSON output (default html)"
+    )
+    parser.add_argument(
+        "--side-mm", type=float, default=10, help="left and right print margins in mm"
+    )
+    parser.add_argument("--toc", action="store_true", help="include a table of contents")
+    parser.add_argument("-B", "--preamble", type=Path, help="extra LaTeX header for PDF")
+    parser.add_argument(
+        "--bibliography", type=Path, help="resolve bibliography citations with citeproc"
+    )
+    args = parser.parse_args(argv)
+    try:
+        publish(args)
+    except (ValueError, OSError, KeyError, TypeError, IndexError) as error:
+        print(f"aii-publish: {error}", file=sys.stderr)
+        return 1
+    return 0

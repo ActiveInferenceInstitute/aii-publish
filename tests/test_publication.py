@@ -1,0 +1,249 @@
+"""Exercise real Pandoc parses, both writer paths and publication boundaries."""
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from aii_publish import number_document
+from aii_publish.cli import main
+
+EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "finite.md"
+
+
+def parse(source):
+    return json.loads(subprocess.check_output(["pandoc", "-t", "json"], input=source.encode()))
+
+
+def nodes(value, tag):
+    if isinstance(value, dict):
+        if value.get("t") == tag:
+            yield value["c"]
+        for child in value.values():
+            yield from nodes(child, tag)
+    elif isinstance(value, list):
+        for child in value:
+            yield from nodes(child, tag)
+
+
+def test_insertion_updates_only_local_references():
+    src = r"""
+# 1. Starting point {#foundations .unnumbered subtitle="What changes with evidence?"}
+
+See [@def:cue], [@eq:vfe], \eqref{eq:vfe} and Equation (32).
+
+The proof `fep002_vfe_ge_surprisal` concerns a narrower statement.
+
+::: {.definition #def:cue title="Cue"}
+An observation $o$.
+:::
+
+$$F[q]$$ {#eq:vfe}
+
+```
+$$fake$$ {#eq:vfe}
+```
+"""
+    for n, prefix in enumerate(["", "$$a$$\n\n"], 1):
+        document = parse(prefix + src)
+        original = json.dumps(document)
+        output, index = number_document(document)
+        assert json.dumps(document) == original
+        assert index["sections"] == [
+            {
+                "level": 1,
+                "title": "1. Starting point",
+                "subtitle": "What changes with evidence?",
+                "label": "foundations",
+            }
+        ]
+        assert "unnumbered" in next(nodes(output, "Header"))[1][1]
+        assert index["formalisms"][-1] == {"kind": "equation", "number": n, "label": "eq:vfe"}
+        assert index["formalisms"][-2]["number"] == 1
+        assert [link[1][0]["c"] for link in nodes(output, "Link")] == [
+            "Definition 1",
+            f"Equation ({n})",
+            f"({n})",
+        ]
+        assert "(32)." in list(nodes(output, "Str"))
+        assert next(nodes(output, "Code"))[1] == "fep002_vfe_ge_surprisal"
+        assert next(nodes(output, "CodeBlock"))[1] == "$$fake$$ {#eq:vfe}"
+
+
+def test_native_tex_retains_identifier_and_consecutive_displays():
+    doc = parse(r"""
+\begin{equation}\label{eq:free_energy}
+F = 1
+\end{equation}
+
+$$x$$ {#eq:x}
+$$y$$ {#eq:y}.
+
+See \eqref{eq:free_energy} and [@eq:y].
+""")
+    tex, index = number_document(doc, "latex")
+    assert [item["label"] for item in index["formalisms"]] == ["eq:free_energy", "eq:x", "eq:y"]
+    source = "\n".join(item[1] for item in nodes(tex, "RawInline"))
+    assert r"\tag{1}\label{eq:free_energy}" in source
+    assert r"\tag{3}\label{eq:y}" in source
+    assert [link[-1][0] for link in nodes(tex, "Link")] == ["#eq:free_energy", "#eq:y"]
+    html, same_index = number_document(doc)
+    assert same_index == index
+    assert len(list(nodes(html, "Math"))) == 3
+    assert not list(nodes(html, "RawInline"))
+
+
+def test_nested_statements_and_mixed_citations():
+    doc = parse("""
+:::: {.theorem #thm:first}
+::: {.theorem #thm:second}
+Proof.
+:::
+::::
+
+[see @thm:first, p. 5; @author:1999; @thm:second] and [@ex:pandoc2020].
+""")
+    out, index = number_document(doc)
+    assert [item["label"] for item in index["formalisms"]] == ["thm:first", "thm:second"]
+    assert [c[0][0]["citationId"] for c in nodes(out, "Cite")] == ["author:1999", "ex:pandoc2020"]
+    assert "see" in list(nodes(out, "Str"))
+    assert "5" in "".join(nodes(out, "Str"))
+
+
+@pytest.mark.parametrize(
+    ("src", "message"),
+    [
+        ("$$x$$ {#eq:a}\n\n$$y$$ {#eq:a}", "duplicate"),
+        ("# Start {#eq:x}\n\n$$x$$ {#eq:x}", "duplicate"),
+        ("$$x$$ {#def:x}", "wrong prefix"),
+        (r"$$x\label{eq:a}$$ {#eq:x}", "multiple labels"),
+        (r"$$x\tag{32}$$", "manually numbered"),
+        ("$$x$$ {#eq:foo", "malformed"),
+        ("See [@eq:zero].", "unresolved"),
+        ("See [@thm:zero].", "unresolved"),
+        (r"See \eqref{eq:missing}.", "unresolved"),
+        ("::: {.definition .theorem #def:x}\nClaim.\n:::", "ambiguous"),
+        ("::: {.definition #def:x}\nClaim.\n:::\n\nSee \\eqref{def:x}.", "expected an equation"),
+    ],
+)
+def test_reject_conflicts(src, message):
+    with pytest.raises(ValueError, match=message):
+        number_document(parse(src))
+
+
+def test_html(tmp_path):
+    html = tmp_path / "finite.html"
+    index = tmp_path / "index.json"
+    assert main(["--toc", "--index", str(index), "-o", str(html), str(EXAMPLE)]) == 0
+    text = " ".join(html.read_text().split())
+    assert 'href="#eq:vfe"' in text and 'id="eq:vfe"' in text
+    assert "Equation (2)" in text and 'display="block"' in text
+    assert "Theorem 1" in text and "Definition 1" in text
+    assert "14mm 10mm 18mm" in text
+    assert text.count("Which assumptions make the bound exact?") >= 2
+    assert len(json.loads(index.read_text())["formalisms"]) == 4
+
+
+def test_pandoc_input_and_ordered_files(tmp_path):
+    native = tmp_path / "raw.json"
+    out = tmp_path / "paper.json"
+    native.write_text(json.dumps(parse("$$x$$ {#eq:x}")))
+    assert main(["--target", "latex", "-o", str(out), str(native)]) == 0
+    assert r"\tag{1}" in next(nodes(json.loads(out.read_text()), "RawInline"))[1]
+    first = tmp_path / "z.md"
+    first.write_text("$$y$$\n\nSee [@eq:x].\n")
+    last = tmp_path / "a.md"
+    last.write_text("$$x$$ {#eq:x}\n")
+    assert main(["-o", str(out), str(first), str(last)]) == 0
+    assert next(nodes(json.loads(out.read_text()), "Link"))[1][0]["c"] == "Equation (2)"
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["-o", "output.txt"],
+        ["-o", "a.json", "--index", "a.json"],
+        ["-o", "out.pdf", "--side-mm", "nan"],
+        ["-o", "out.json", "--toc"],
+        ["-o", "paper.pdf", "--target", "html"],
+        ["-o", "out.html", "-B", "head.tex"],
+    ],
+)
+def test_invalid_options(flags):
+    assert main([*flags, str(EXAMPLE)]) == 1
+
+
+def test_error_does_not_publish(tmp_path):
+    source = tmp_path / "manuscript.md"
+    source.write_text("See [@def:missing].")
+    output = tmp_path / "manuscript.html"
+    output.write_text("prior")
+    index = tmp_path / "index.json"
+    assert main(["-o", str(output), "--index", str(index), str(source)]) == 1
+    assert output.read_text() == "prior"
+    assert not index.exists()
+    assert main(["-o", str(source), str(source)]) == 1
+
+
+@pytest.mark.skipif(
+    not (shutil.which("xelatex") and shutil.which("pdftotext")), reason="requires print tools"
+)
+def test_pdf(tmp_path):
+    pdf = tmp_path / "finite.pdf"
+    assert main(["--toc", "-o", str(pdf), str(EXAMPLE)]) == 0
+    text = subprocess.check_output(["pdftotext", str(pdf), "-"]).decode()
+    assert "Equation (2)" in text and "Theorem 1" in text and "??" not in text
+    boxes = subprocess.check_output(["pdftotext", "-bbox", str(pdf), "-"]).decode()
+    left = min(float(x) for x in re.findall('xMin="([0-9.]+)"', boxes))
+    right = max(float(x) for x in re.findall('xMax="([0-9.]+)"', boxes))
+    width = float(re.search('<page width="([0-9.]+)"', boxes)[1])
+    # Each side should be 10 mm within a 1 mm allowance for glyph bearings.
+    assert 9 <= left * 25.4 / 72 <= 11
+    assert 9 <= (width - right) * 25.4 / 72 <= 11
+
+
+def test_legacy_activeblockference_fences_and_cogant_headings():
+    doc = parse("""
+::: definition {#def:generative-model}
+**A model.** A tuple.
+:::
+
+::: algorithm {#alg:inference-step}
+**One simulation step.**
+
+1. Infer the state.
+2. Update beliefs.
+:::
+
+### Definition: Fixpoint semantics {#def:fixpoint-semantics}
+
+See [@def:generative-model], [@alg:inference-step], [@def:fixpoint-semantics].
+
+```
+::: definition {#def:generative-model}
+No extra labels.
+:::
+```
+""")
+    output, index = number_document(doc)
+    assert [item["kind"] for item in index["formalisms"]] == [
+        "definition",
+        "algorithm",
+        "definition",
+    ]
+    assert index["sections"][0]["title"] == "Definition 2. Fixpoint semantics"
+    assert [link[1][0]["c"] for link in nodes(output, "Link")] == [
+        "Definition 1",
+        "Algorithm 1",
+        "Definition 2",
+    ]
+    assert ":::" not in list(nodes(output, "Str"))
+    assert ":::" in next(nodes(output, "CodeBlock"))[1]
+
+
+def test_unclosed_legacy_fence():
+    with pytest.raises(ValueError, match="unclosed"):
+        number_document(parse("::: proposition {#prop:empty}\nMissing delimiter."))
