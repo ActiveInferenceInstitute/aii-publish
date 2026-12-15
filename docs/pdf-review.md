@@ -70,3 +70,37 @@ take priority over failed checks. Other PDFs in the batch are still inspected.
 4. Record the reader, software version, pages tested and remaining gaps.
    Repeat after addressing each warning or changing the edition. No exit
    status certifies accessibility, reading order or PDF/UA conformance.
+
+## Preserve a reviewed cover and graphical abstracts
+
+When revising the body of a paper, choose a previously reviewed PDF as a
+reference. To compare physical pages 1 through 5 and check the author field
+on each candidate, install `pdftoppm` alongside the two inspection tools.
+
+```sh
+aii-pdf-audit --compare-opening reviewed.pdf --opening-pages 5 \
+  --expected-author "Daniel Ari Friedman" revised.pdf > comparison.json
+```
+
+Use `--opening-pages 1` for the cover alone. The permitted range is one
+through five and the default is five. A shorter reference is an input
+error. A candidate with missing or changed opening pages fails the
+`opening` check. The optional `author` check compares the PDF Author
+metadata after removing surrounding whitespace with the supplied name.
+Missing metadata also fails. The name can include multiple authors when
+that is the expected value. Check printed names and affiliations separately.
+
+The comparison renders both files in the same process environment with
+Poppler at 1,024 pixels on the long edge. It hashes the RGB PPM output for
+each page. Text and vector drawings can therefore change a digest even
+when the raster image inventory is empty. The `opening_comparison` field
+records both sets of render digests, the reference PDF digest, the renderer
+options, reference diagnostics and one-based lists of changed and missing
+pages. The candidate file retains its own `sha256`. The optional warning
+gate includes diagnostics from the reference.
+
+An unchanged rendering is evidence at this scale and renderer version.
+Font substitutions and renderer changes can affect pixels. Physical
+dimensions, alternative text, legibility and scientific correctness need
+independent review. Inspect intentional changes before replacing the
+reference. Neither optional check alters the default report.

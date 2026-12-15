@@ -41,7 +41,9 @@ judgments about descriptions and reading order. The
 [inspector tests](tests/test_pdf_audit.py) generate small tagged and
 untagged PDFs and exercise Poppler directly. Install `pdfinfo` and
 `pdfimages`, then run `uv run --frozen pytest -q -rs tests/test_pdf_audit.py`.
-Record skipped probes. When updating Poppler, compare the same input digests,
+Use `pdftoppm` for [opening comparisons](tests/test_opening.py). Check
+a vector-only edit, a missing page, an attribution change and the default
+report independently. Record skipped probes. When updating Poppler, compare the same input digests,
 image counts, structure flags and diagnostics with the previous version.
 
 ## Run the full checks
