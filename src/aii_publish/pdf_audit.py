@@ -3,7 +3,9 @@
 import argparse
 import hashlib
 import json
+import math
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -94,7 +96,57 @@ def compare_opening(reference, candidate):
     }
 
 
-def inspect_pdf(path: Path, *, count: int = 0, author: bool = False) -> dict:
+BOX_FIELDS = ("MediaBox", "CropBox", "BleedBox", "TrimBox", "ArtBox")
+PAGE_FIELD = re.compile(r"Page\s+([0-9]+)\s+(\w+):\s*(.*)")
+
+
+def page_geometry(listing: str, count: int) -> list[dict]:
+    """Read numbered fields from pdfinfo -box -f 1 -l N, independent of line order."""
+    pages = [{"page": i + 1} for i in range(count)]
+    for line in listing.splitlines():
+        match = PAGE_FIELD.fullmatch(line)
+        if not match:
+            continue
+        number, key, raw = match.groups()
+        if key not in (*BOX_FIELDS, "rot"):
+            continue
+        position = int(number)
+        if not 1 <= position <= count:
+            raise ValueError("unexpected page number in pdfinfo geometry")
+        page: dict = pages[position - 1]
+        field = "rotation" if key == "rot" else key
+        if field in page:
+            raise ValueError(f"duplicate {key} on page {position}")
+        if key == "rot":
+            angle = int(raw)
+            if angle not in (0, 90, 180, 270):
+                raise ValueError(f"invalid rotation on page {position}")
+            page[field] = angle
+        else:
+            coords = [float(x) for x in raw.split()]
+            if len(coords) != 4 or not all(map(math.isfinite, coords)):
+                raise ValueError(f"invalid {key} on page {position}")
+            page[field] = coords
+    if any(len(row) != len(BOX_FIELDS) + 2 for row in pages):
+        raise ValueError("incomplete pdfinfo geometry")
+    return pages
+
+
+def compare_geometry(reference: list[dict], candidate: list[dict]) -> dict:
+    changes = []
+    for expected, observed in zip(reference, candidate):
+        fields = [k for k in (*BOX_FIELDS, "rotation") if expected[k] != observed[k]]
+        if fields:
+            changes.append({"page": expected["page"], "fields": fields})
+    return {
+        "reference": reference,
+        "candidate": candidate,
+        "changes": changes,
+        "missing_pages": list(range(len(candidate) + 1, len(reference) + 1)),
+    }
+
+
+def inspect_pdf(path: Path, *, count: int = 0, author: bool = False, boxes: bool = False) -> dict:
     """Read a local file once. Do not infer figure descriptions or reading order."""
     data = path.read_bytes()
     warnings: list[dict] = []
@@ -123,6 +175,12 @@ def inspect_pdf(path: Path, *, count: int = 0, author: bool = False) -> dict:
     }
     if author:
         record["author"] = fields.get("Author") or None
+    if boxes:
+        opening = min(count, pages)
+        listing = probe(
+            data, warnings, "pdfinfo", "-enc", "UTF-8", "-box", "-f", "1", "-l", str(opening)
+        )
+        record["boxes"] = page_geometry(listing.decode("utf-8"), opening)
     if count:
         record["render_sha256"] = rendered_pages(data, warnings, min(count, pages))
     return record
@@ -152,7 +210,14 @@ def main(argv=None):
         choices=range(1, 6),
         help="number of physical pages to compare, default 5",
     )
+    parser.add_argument(
+        "--compare-page-boxes",
+        action="store_true",
+        help="also compare reported print boxes and rotation for the selected opening pages",
+    )
     args = parser.parse_args(argv)
+    if args.compare_page_boxes and not args.compare_opening:
+        parser.error("--compare-page-boxes requires --compare-opening")
     if args.opening_pages and not args.compare_opening:
         parser.error("--opening-pages requires --compare-opening")
     if args.expected_author is not None and not args.expected_author.strip():
@@ -161,7 +226,9 @@ def main(argv=None):
     reference = None
     if args.compare_opening:
         try:
-            reference = inspect_pdf(args.compare_opening, count=count)
+            reference = inspect_pdf(
+                args.compare_opening, count=count, boxes=args.compare_page_boxes
+            )
             if reference["pages"] < count:
                 raise ValueError("reference has fewer pages than requested")
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
@@ -171,7 +238,12 @@ def main(argv=None):
     editions, errors = [], []
     for path in args.editions:
         try:
-            record = inspect_pdf(path, count=count, author=args.expected_author is not None)
+            record = inspect_pdf(
+                path,
+                count=count,
+                author=args.expected_author is not None,
+                boxes=args.compare_page_boxes,
+            )
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             errors.append({"path": str(path), "error": str(exc)})
             continue
@@ -185,6 +257,11 @@ def main(argv=None):
             record["opening_comparison"] = comparison
             if comparison["changed_pages"] or comparison["missing_pages"]:
                 unmet.append("opening")
+            if args.compare_page_boxes:
+                geometry = compare_geometry(reference["boxes"], record.pop("boxes"))
+                record["page_geometry"] = geometry
+                if geometry["changes"] or geometry["missing_pages"]:
+                    unmet.append("page_boxes")
         if args.fail_on_warnings and (record["warnings"] or (reference and reference["warnings"])):
             unmet.append("warnings")
         editions.append({**record, "unmet": unmet})
