@@ -262,3 +262,22 @@ positions in the sample PDF. See [AGENTS.md](AGENTS.md) for the full checks.
 ## Active Inference Skills
 
 See the [repository skill bundle](skills/README.md) for portable procedures, pinned sources, and installation instructions.
+
+## Diagnose an ordered work before native rendering
+
+Use the same source order as the working edition. This command checks the
+combined work first so a forward reference into a later chapter can resolve.
+
+```sh
+aii-publish --check --diagnostics --require-labels examples/finite.md
+```
+
+The response uses `aii-publish/preflight-v1`. Read `status` as one of
+`pass`, `native-adapter`, `unresolved-reference`, `missing-label` or
+`processing-error`. Exit 0 indicates a pass. Exit 1 reports the first finding.
+With a native block, `kind` names its environment and `source` identifies
+the first chapter in which the reader independently reproduced it. If a
+construct spans files and cannot be located independently, inspect the full
+work. The reader leaves the source unchanged and writes no edition. Run the
+ordinary `--check` for a human diagnostic or a successful numbering index.
+Stage an intermediate JSON tree for a native adapter when necessary.
