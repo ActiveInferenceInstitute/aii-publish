@@ -21,7 +21,10 @@ the source identifiers stay fixed.
 
 To [compare a cover and graphical abstracts](docs/pdf-review.md#preserve-a-reviewed-cover-and-graphical-abstracts),
 give the PDF inspector a reviewed edition and an optional expected author.
-The visual check also covers vector artwork and text.
+The visual check also covers vector artwork and text. Add
+[`--compare-page-boxes`](docs/pdf-review.md#compare-the-physical-page-boxes-before-printing)
+to flag a changed print size, crop, trim or rotation even when the
+normalized images still match.
 
 ## Build the example
 
