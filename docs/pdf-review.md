@@ -104,3 +104,40 @@ Font substitutions and renderer changes can affect pixels. Physical
 dimensions, alternative text, legibility and scientific correctness need
 independent review. Inspect intentional changes before replacing the
 reference. Neither optional check alters the default report.
+
+## Compare the physical page boxes before printing
+
+A page and a proportional enlargement can render to the same 1,024-pixel
+preview. A printer can also use a trim boundary that clips labels outside it.
+When retaining a reviewed page layout, add the optional geometry check.
+
+```sh
+aii-pdf-audit --compare-opening reviewed.pdf --opening-pages 5 \
+  --compare-page-boxes revised.pdf > print-review.json
+```
+
+This switch requires a reference. It uses `pdfinfo -box` on the same bytes
+and page range as the rendering check. For each selected page,
+`page_geometry.reference` and `page_geometry.candidate` record rotation in
+degrees and five rectangles in PDF points. The four coordinates give the
+lower left and upper right corners in page coordinates.
+
+| Field | What to inspect |
+| --- | --- |
+| `MediaBox` | Extent of the physical page |
+| `CropBox` | Visible region used for display and printing |
+| `BleedBox` | Area that may extend past the cut |
+| `TrimBox` | Intended finished page |
+| `ArtBox` | Region containing meaningful artwork |
+
+`changes` lists one-based page numbers and the fields that differ.
+`missing_pages` lists absent pages. Either adds `page_boxes` to `unmet`
+and yields exit 1, even if the pixel comparison passed. Missing pages
+also fail the existing `opening` check. Incomplete, duplicate or invalid
+geometry observations are inspection errors with exit 2.
+
+The comparison tests numeric values as reported by the local Poppler
+version. It cannot distinguish a defaulted box from an identical explicit
+box or detect differences below the printed precision. A matching rectangle
+says nothing about the position of the content inside it. Check equation
+edges, figure labels and actual margins at print size before approval.
