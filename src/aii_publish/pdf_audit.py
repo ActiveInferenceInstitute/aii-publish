@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def probe(data, warnings, tool, *options):
-    # All three reads see the exact bytes we hashed, even if the edition is replaced.
+    # All reads see the exact bytes we hashed, even if the edition is replaced.
     result = subprocess.run(
         [tool, *options, "-"],
         input=data,
@@ -56,7 +56,45 @@ def opening_images(listing: str, pages: int) -> list[dict]:
     return result
 
 
-def inspect_pdf(path: Path) -> dict:
+def rendered_pages(data, warnings, count: int) -> list[str]:
+    """Hash RGB renders, including vector drawing and text, at a fixed long edge."""
+    hashes = []
+    for page in range(1, count + 1):
+        frame = probe(
+            data,
+            warnings,
+            "pdftoppm",
+            "-f",
+            str(page),
+            "-l",
+            str(page),
+            "-singlefile",
+            "-scale-to",
+            "1024",
+        )
+        if not frame.startswith(b"P6\n"):
+            raise ValueError("missing RGB page rendering")
+        hashes.append(hashlib.sha256(frame).hexdigest())
+    return hashes
+
+
+def compare_opening(reference, candidate):
+    expected = reference["render_sha256"]
+    observed = candidate.pop("render_sha256")
+    return {
+        "reference_sha256": reference["sha256"],
+        "reference_warnings": reference["warnings"],
+        "renderer": "pdftoppm -singlefile -scale-to 1024",
+        "reference_renders": expected,
+        "candidate_renders": observed,
+        "changed_pages": [
+            page for page, value in enumerate(observed, 1) if expected[page - 1] != value
+        ],
+        "missing_pages": list(range(len(observed) + 1, len(expected) + 1)),
+    }
+
+
+def inspect_pdf(path: Path, *, count: int = 0, author: bool = False) -> dict:
     """Read a local file once. Do not infer figure descriptions or reading order."""
     data = path.read_bytes()
     warnings: list[dict] = []
@@ -64,7 +102,7 @@ def inspect_pdf(path: Path) -> dict:
     fields = {}
     for line in info.splitlines():
         name, _, value = line.partition(":")
-        if name in {"Pages", "Tagged"}:
+        if name in {"Pages", "Tagged"} or (author and name == "Author"):
             if name in fields:
                 raise ValueError(f"ambiguous pdfinfo field {name}")
             fields[name] = value.strip()
@@ -74,7 +112,7 @@ def inspect_pdf(path: Path) -> dict:
     structure = probe(data, warnings, "pdfinfo", "-struct")
     limit = min(5, pages)
     images = probe(data, warnings, "pdfimages", "-list", "-f", "1", "-l", str(limit))
-    return {
+    record: dict = {
         "path": str(path),
         "sha256": hashlib.sha256(data).hexdigest(),
         "pages": pages,
@@ -83,6 +121,11 @@ def inspect_pdf(path: Path) -> dict:
         "opening_images": opening_images(images.decode("ascii"), limit),
         "warnings": warnings,
     }
+    if author:
+        record["author"] = fields.get("Author") or None
+    if count:
+        record["render_sha256"] = rendered_pages(data, warnings, min(count, pages))
+    return record
 
 
 def main(argv=None):
@@ -96,18 +139,53 @@ def main(argv=None):
     parser.add_argument(
         "--fail-on-warnings", action="store_true", help="flag diagnostics from Poppler"
     )
+    parser.add_argument("--expected-author", help="require exact PDF Author metadata")
+    parser.add_argument(
+        "--compare-opening",
+        type=Path,
+        metavar="REFERENCE",
+        help="compare rendered cover and opening pages with a reviewed PDF",
+    )
+    parser.add_argument(
+        "--opening-pages",
+        type=int,
+        choices=range(1, 6),
+        help="number of physical pages to compare, default 5",
+    )
     args = parser.parse_args(argv)
+    if args.opening_pages and not args.compare_opening:
+        parser.error("--opening-pages requires --compare-opening")
+    if args.expected_author is not None and not args.expected_author.strip():
+        parser.error("--expected-author must be nonempty")
+    count = (args.opening_pages or 5) if args.compare_opening else 0
+    reference = None
+    if args.compare_opening:
+        try:
+            reference = inspect_pdf(args.compare_opening, count=count)
+            if reference["pages"] < count:
+                raise ValueError("reference has fewer pages than requested")
+        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+            error = {"path": str(args.compare_opening), "error": str(exc)}
+            print(json.dumps({"schema_version": 1, "editions": [], "errors": [error]}, indent=2))
+            return 2
     editions, errors = [], []
     for path in args.editions:
         try:
-            record = inspect_pdf(path)
+            record = inspect_pdf(path, count=count, author=args.expected_author is not None)
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             errors.append({"path": str(path), "error": str(exc)})
             continue
         unmet = []
         if args.require_structure and not (record["tagged"] and record["structure_listed"]):
             unmet.append("structure")
-        if args.fail_on_warnings and record["warnings"]:
+        if args.expected_author is not None and record["author"] != args.expected_author:
+            unmet.append("author")
+        if reference is not None:
+            comparison = compare_opening(reference, record)
+            record["opening_comparison"] = comparison
+            if comparison["changed_pages"] or comparison["missing_pages"]:
+                unmet.append("opening")
+        if args.fail_on_warnings and (record["warnings"] or (reference and reference["warnings"])):
             unmet.append("warnings")
         editions.append({**record, "unmet": unmet})
     print(json.dumps({"schema_version": 1, "editions": editions, "errors": errors}, indent=2))
