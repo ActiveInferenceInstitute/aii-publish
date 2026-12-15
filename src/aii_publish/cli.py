@@ -8,7 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from .numbering import number_document
+from .numbering import PreflightError, number_document
 
 STYLE = """
 <style>
@@ -139,6 +139,32 @@ def read_document(sources):
     return doc
 
 
+def diagnose(args):
+    """Check the combined input first. Inspect chapters only to attribute a native block."""
+    result = {"schema": "aii-publish/preflight-v1", "status": "pass"}
+    try:
+        number_document(
+            read_document(args.sources), preflight=True, require_labels=args.require_labels
+        )
+    except PreflightError as problem:
+        result["status"] = problem.status
+        if problem.kind:
+            result["kind"] = problem.kind
+            for chapter in args.sources:
+                try:
+                    number_document(read_document([chapter]), preflight=True)
+                except PreflightError as local:
+                    if local.kind == problem.kind:
+                        result["source"] = str(chapter)
+                        break
+                except (ValueError, OSError, KeyError, TypeError, IndexError):
+                    continue
+    except (ValueError, OSError, KeyError, TypeError, IndexError):
+        result["status"] = "processing-error"
+    print(json.dumps(result, sort_keys=True))
+    return int(result["status"] != "pass")
+
+
 def publish(args):
     validate_output(args)
     doc = read_document(args.sources)
@@ -187,8 +213,18 @@ def main(argv=None):
     parser.add_argument(
         "--bibliography", type=Path, help="resolve bibliography citations with citeproc"
     )
+    parser.add_argument(
+        "--diagnostics",
+        action="store_true",
+        help="with --check, emit a versioned status instead of the index",
+    )
     args = parser.parse_args(argv)
     try:
+        if args.diagnostics:
+            if not args.check:
+                raise ValueError("--diagnostics requires --check")
+            validate_output(args)
+            return diagnose(args)
         publish(args)
     except (ValueError, OSError, KeyError, TypeError, IndexError) as error:
         print(f"aii-publish: {error}", file=sys.stderr)

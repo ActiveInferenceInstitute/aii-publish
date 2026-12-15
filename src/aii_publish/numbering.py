@@ -76,6 +76,15 @@ def tex_text(item):
     return ""
 
 
+class PreflightError(ValueError):
+    """A portable publication finding with a stable category."""
+
+    def __init__(self, status, message, kind=None):
+        super().__init__(message)
+        self.status = status
+        self.kind = kind
+
+
 class Numbering:
     def __init__(self, target, *, preflight=False):
         if target not in {"html", "latex"}:
@@ -224,14 +233,20 @@ class Numbering:
                 if self.preflight and tex:
                     for env in NATIVE_ENV.findall(tex):
                         if env in NATIVE_KINDS:
-                            raise ValueError(f"native {env} needs a TeX adapter before numbering")
+                            raise PreflightError(
+                                "native-adapter",
+                                f"native {env} needs a TeX adapter before numbering",
+                                env,
+                            )
             result.append(self.collect(item))
         return result
 
     def reference(self, label, style="citation"):
         record = self.labels.get(label)
         if not record:
-            raise ValueError(f"unresolved formalism reference {label!r}")
+            raise PreflightError(
+                "unresolved-reference", f"unresolved formalism reference {label!r}"
+            )
         kind, n = record["kind"], record["number"]
         if style == "eqref" and kind != "equation":
             raise ValueError(f"expected an equation for {label!r}")
@@ -317,5 +332,5 @@ def number_document(document, target="html", *, preflight=False, require_labels=
             if not item["label"]
         ]
         if missing:
-            raise ValueError("missing labels on " + ", ".join(missing))
+            raise PreflightError("missing-label", "missing labels on " + ", ".join(missing))
     return output, numbering.index
