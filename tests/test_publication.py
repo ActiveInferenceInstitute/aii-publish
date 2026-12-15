@@ -423,3 +423,43 @@ def test_check_refuses_invalid_document_shape_and_writer_options(tmp_path):
     with pytest.raises(SystemExit) as exc:
         main(["--check", "-o", str(tmp_path / "edition.pdf"), str(EXAMPLE)])
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("body", "code"),
+    [
+        (r"\begin{definition}State\end{definition}", "native-adapter"),
+        (r"\begin{definition}[State]\label{def:state}State\end{definition}", "native-adapter"),
+        (r"See \eqref{eq:absent}.", "unresolved-reference"),
+        ("$$x$$", "missing-label"),
+        ("$$x$$ {#eq:x}", "pass"),
+    ],
+)
+def test_diagnostics_keep_source_order(tmp_path, capsys, body, code):
+    first = tmp_path / "start.md"
+    second = tmp_path / "end.md"
+    first.write_text("# Start\n\nSee @eq:last.\n")
+    second.write_text("# End\n\n$$y$$ {#eq:last}\n\n" + body + "\n")
+    assert main(["--check", "--require-labels", "--diagnostics", str(first), str(second)]) == int(
+        code != "pass"
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["schema"] == "aii-publish/preflight-v1"
+    assert result["status"] == code
+    if code == "native-adapter":
+        assert result["source"] == str(second)
+        assert result["kind"] == "definition"
+    assert sorted(tmp_path.iterdir()) == [second, first]
+
+
+def test_diagnostics_preserve_native_block_and_report_errors(tmp_path, capsys):
+    source = tmp_path / "source.md"
+    assert main(["--check", "--diagnostics", str(source)]) == 1
+    assert json.loads(capsys.readouterr().out)["status"] == "processing-error"
+    source.write_text(r"\begin{theorem}Kept\end{theorem}")
+    target = tmp_path / "preview.json"
+    assert main([str(source), "-o", str(target)]) == 0
+    assert r"\begin{theorem}Kept\end{theorem}" in str(
+        json.loads(target.read_text())["blocks"][0]["c"][-1]
+    )
+    assert main([str(source), "-o", str(target), "--diagnostics"]) == 1

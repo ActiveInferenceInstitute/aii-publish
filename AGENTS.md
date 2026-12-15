@@ -61,3 +61,10 @@ uv build --wheel
 ```
 
 Add a regression test for each behavior change. Keep the examples runnable offline after installation. Compare a dependency update with the locked baseline on both interpreters and retain the commands, versions and observed changes.
+
+## Keep diagnostics compatible
+
+Run the publication tests with real Pandoc. Check a forward reference across
+chapters, both native definition shapes and an unchanged intermediate tree.
+The [machine-readable check](README.md#diagnose-an-ordered-work-before-native-rendering)
+must keep its status codes independent of the wording printed on stderr.
