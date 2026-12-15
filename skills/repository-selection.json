@@ -1,5 +1,5 @@
 {
-  "host_baseline": "258b6c6e911428e4903fbd7eaeb7409b8005a2a6",
+  "host_baseline": "767e33dfa032bebcab72f790a5f83f9548dd5bdb",
   "host_guides": {
     "aii-reproduce-artifact/AGENTS.md": "d40ade0533496ae4855e712bfa99bd021d511b5b048aa2bb44e508b59345da50",
     "aii-reproduce-artifact/README.md": "129bf9825f4d11602e08f87fd8f79d552a1df1bafcf5306f6e3d927eca9ad19b",
@@ -13,11 +13,13 @@
   "host_repository": "ActiveInferenceInstitute/aii-publish",
   "schema": "aii-host-skill-bundle/v1",
   "selected_ids": [
+    "aii-preflight-mathematical-edition",
     "aii-reproduce-artifact",
     "aii-trace-research-claim"
   ],
   "selection": {
     "direct_skills": [
+      "aii-preflight-mathematical-edition",
       "aii-reproduce-artifact"
     ],
     "prerequisite_skills": [
@@ -40,6 +42,17 @@
       {
         "qualification": "reference",
         "revision": "077b877b2be72bd6bf791c0a5f3e8071feb71d13",
+        "route_id": "preflight-mathematical-edition-worked-procedure",
+        "run_ids": [],
+        "runtime": "local",
+        "skills": [
+          "aii-preflight-mathematical-edition"
+        ],
+        "url": "https://github.com/ActiveInferenceInstitute/aii-publish/blob/077b877b2be72bd6bf791c0a5f3e8071feb71d13/README.md"
+      },
+      {
+        "qualification": "reference",
+        "revision": "077b877b2be72bd6bf791c0a5f3e8071feb71d13",
         "route_id": "repo-1495644982",
         "run_ids": [],
         "runtime": null,
@@ -52,7 +65,7 @@
     "url": "https://github.com/ActiveInferenceInstitute/aii-publish/blob/077b877b2be72bd6bf791c0a5f3e8071feb71d13/README.md"
   },
   "skills_source": {
-    "commit": "457569ea302bb8e776fa773e4202cda7a6b93f58",
+    "commit": "472c77a40b751349e09583bae328e5879249ee55",
     "repository": "ActiveInferenceInstitute/aii-active-inference-skills"
   }
 }
