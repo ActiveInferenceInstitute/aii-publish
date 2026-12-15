@@ -42,7 +42,7 @@ judgments about descriptions and reading order. The
 untagged PDFs and exercise Poppler directly. Install `pdfinfo` and
 `pdfimages`, then run `uv run --frozen pytest -q -rs tests/test_pdf_audit.py`.
 Use `pdftoppm` for [opening comparisons](tests/test_opening.py). Check
-a vector-only edit, a missing page, an attribution change and the default
+a vector-only edit, a missing page, an attribution change, a proportional enlargement, a trim-only edit and the default
 report independently. Record skipped probes. When updating Poppler, compare the same input digests,
 image counts, structure flags and diagnostics with the previous version.
 

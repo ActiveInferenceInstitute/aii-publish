@@ -14,7 +14,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def draw(path, colors, author="An Author"):
+def draw(path, colors, author="An Author", *, box="", scale=1):
     pages = len(colors)
     ids = [4 + 2 * i for i in range(pages)]
     children = " ".join(f"{i} 0 R" for i in ids)
@@ -24,10 +24,10 @@ def draw(path, colors, author="An Author"):
         f"<< /Author ({author}) >>" if author else "<< >>",
     ]
     for i, color in zip(ids, colors, strict=True):
-        paint = f"{color} rg 2 2 45 60 re f"
+        paint = f"{color} rg {2 * scale} {2 * scale} {45 * scale} {60 * scale} re f"
         objects.extend(
             [
-                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 75] /Resources << >> /Contents {i + 1} 0 R >>",
+                f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {50 * scale} {75 * scale}] {box} /Resources << >> /Contents {i + 1} 0 R >>",
                 f"<< /Length {len(paint)} >>\nstream\n{paint}\nendstream",
             ]
         )
@@ -86,3 +86,42 @@ def test_default_schema_and_option_boundaries(tmp_path, capsys):
         with pytest.raises(SystemExit) as error:
             main([*args, original])
         assert error.value.code == 2
+
+
+def test_same_render_different_print_geometry(tmp_path, capsys):
+    reference = draw(tmp_path / "original.pdf", ["0 0 0"])
+    scaled = draw(tmp_path / "scaled.pdf", ["0 0 0"], scale=2)
+    trimmed = draw(tmp_path / "trim.pdf", ["0 0 0"], box="/TrimBox [2 3 48 72]")
+    cropped = draw(tmp_path / "crop.pdf", ["0 0 0"], box="/CropBox [0 0 48 74]")
+    args = ["--compare-opening", reference, "--opening-pages", "1"]
+    paths = [scaled, trimmed, cropped, reference]
+    before = [sha256((tmp_path / path).read_bytes()).hexdigest() for path in paths]
+    assert main([*args, *paths]) == 0
+    ordinary = json.loads(capsys.readouterr().out)["editions"]
+    assert all("page_geometry" not in r for r in ordinary)
+    assert all(r["opening_comparison"]["changed_pages"] == [] for r in ordinary)
+    assert main([*args, "--compare-page-boxes", *paths]) == 1
+    a, b, c, d = rows = json.loads(capsys.readouterr().out)["editions"]
+    assert [r["sha256"] for r in rows] == before
+    assert [r["unmet"] for r in rows] == [["page_boxes"]] * 3 + [[]]
+    assert a["page_geometry"]["candidate"][0]["MediaBox"] == [0, 0, 100, 150]
+    assert a["page_geometry"]["reference"][0]["MediaBox"] == [0, 0, 50, 75]
+    assert b["page_geometry"]["changes"] == [{"page": 1, "fields": ["TrimBox"]}]
+    assert "CropBox" in c["page_geometry"]["changes"][0]["fields"]
+    assert d["page_geometry"]["changes"] == []
+
+
+def test_geometry_page_limit_rotation_and_short_candidate(tmp_path, capsys):
+    base = draw(tmp_path / "base.pdf", ["1 0 0"] * 2)
+    short = draw(tmp_path / "one.pdf", ["1 0 0"], box="/Rotate 90")
+    with pytest.raises(SystemExit) as e:
+        main(["--compare-page-boxes", base])
+    assert e.value.code == 2
+    args = ["--compare-page-boxes", "--compare-opening", base, "--opening-pages", "2"]
+    assert main([*args, short, base]) == 1
+    a, b = json.loads(capsys.readouterr().out)["editions"]
+    assert a["unmet"] == ["opening", "page_boxes"]
+    assert a["page_geometry"]["missing_pages"] == [2]
+    assert a["page_geometry"]["changes"] == [{"page": 1, "fields": ["rotation"]}]
+    assert b["unmet"] == []
+    assert len(b["page_geometry"]["reference"]) == 2

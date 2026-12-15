@@ -6,7 +6,7 @@ import shutil
 
 import pytest
 
-from aii_publish.pdf_audit import main, opening_images
+from aii_publish.pdf_audit import main, opening_images, page_geometry
 
 tools = pytest.mark.skipif(
     not all(shutil.which(name) for name in ("pdfinfo", "pdfimages")), reason="requires Poppler"
@@ -131,3 +131,24 @@ def test_missing_tools_report_an_inspection_failure(tmp_path, capsys, monkeypatc
     assert main([str(src)]) == 2
     report = json.loads(capsys.readouterr().out)
     assert not report["editions"] and "pdfinfo" in report["errors"][0]["error"]
+
+
+def test_numbered_geometry_rejects_missing_duplicate_or_invalid_observations():
+    listing = """Page    1 rot: 0
+Page    1 MediaBox: -1.25 0.00 50.00 74.00
+Page    1 CropBox:  0.00 0.00 50.00 74.00
+Page    1 ArtBox:   0.00 0.00 50.00 74.00
+Page    1 TrimBox:  0.00 0.00 50.00 74.00
+Page    1 BleedBox: 0.00 0.00 50.00 74.00
+"""
+    assert page_geometry(listing, 1)[0]["MediaBox"] == [-1.25, 0, 50, 74]
+    for invalid in (
+        listing.replace("rot: 0", "rot: 45"),
+        listing.replace("-1.25", "nan"),
+        listing.replace("-1.25", ""),
+        listing.replace("1 MediaBox", "2 MediaBox"),
+        listing.replace("BleedBox", "unknown"),
+        listing + "Page 1 rot: 0",
+    ):
+        with pytest.raises(ValueError):
+            page_geometry(invalid, 1)
