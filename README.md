@@ -19,6 +19,10 @@ the source identifiers stay fixed.
 | Connect statements to source IDs | JSON index via `--index` | Check the label and number of each cited result |
 | Reuse the numbering pass in a template | Pandoc JSON via `-o work.json` | Select the final writer with `--target` |
 
+To [compare a cover and graphical abstracts](docs/pdf-review.md#preserve-a-reviewed-cover-and-graphical-abstracts),
+give the PDF inspector a reviewed edition and an optional expected author.
+The visual check also covers vector artwork and text.
+
 ## Build the example
 
 Install Python 3.11 or later and Pandoc with the standard Markdown reader.
