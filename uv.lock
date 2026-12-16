@@ -8,7 +8,7 @@ resolution-markers = [
 
 [[package]]
 name = "aii-publish"
-version = "0.1.0"
+version = "2026.12.16"
 source = { editable = "." }
 
 [package.dev-dependencies]
