@@ -259,6 +259,12 @@ compare Markdown and native TeX output. With XeLaTeX and Poppler's
 `pdftotext` installed the print test also measures left and right text
 positions in the sample PDF. See [AGENTS.md](AGENTS.md) for the full checks.
 
+## Distribution versions
+
+The package uses the UTC release date. Git tags use `vYYYY.MM.DD` and Python metadata omits leading zeros. Further releases on the same day append `.1`, `.2` and so on. For example, the tag `v2027.01.04.1` corresponds to Python version `2027.1.4.1`. Earlier tags and published artifacts retain their original identities.
+
+Statement identifiers, numbering conventions and publication schema versions remain independent of the package date. Pinned editions continue to identify their original manuscript inputs.
+
 ## Active Inference Skills
 
 See the [repository skill bundle](skills/README.md) for portable procedures, pinned sources, and installation instructions.
