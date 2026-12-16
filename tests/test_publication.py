@@ -371,12 +371,33 @@ $$F$$ {#eq:cost}
     latex = subprocess.check_output(
         ["pandoc", "-f", "json", "-t", "latex"], input=json.dumps(tree).encode()
     ).decode()
-    assert r"\hyperref[eq:cost]{the cost}" in latex
+    assert r"\hyperref[eq:cost]{the cost}" in latex or r"\hyperlink{eq:cost}{the cost}" in latex
+    assert r"\hypertarget{eq:cost}{}" in latex
     assert r"\tag{1}\label{eq:cost}" in latex
     edition = tmp_path / "work.html"
     assert main([str(source), "-o", str(edition)]) == 0
     html = " ".join(edition.read_text().split())
     assert 'href="#eq:cost"' in html and 'id="eq:cost"' in html and ">the cost</a>" in html
+
+
+@pytest.mark.skipif(
+    not (shutil.which("xelatex") and shutil.which("pdfinfo")), reason="requires XeLaTeX and Poppler"
+)
+def test_pdf_has_a_named_destination_for_each_labelled_equation(tmp_path):
+    source = tmp_path / "links.md"
+    source.write_text(r"""
+See [the cost](#eq%3Aco%73t) and [@eq:prior_1].
+
+$$P$$ {#eq:prior_1}
+
+$$x$$
+
+$$F$$ {#eq:cost}
+""")
+    pdf = tmp_path / "links.pdf"
+    assert main([str(source), "-o", str(pdf)]) == 0
+    destinations = subprocess.check_output(["pdfinfo", "-dests", str(pdf)], text=True)
+    assert sorted(re.findall(r'"(eq:[^"]+)"', destinations)) == ["eq:cost", "eq:prior_1"]
 
 
 def test_preflight_does_not_write_index_or_read_a_numbered_tree(tmp_path, capsys):
