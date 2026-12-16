@@ -178,6 +178,10 @@ equation span or an already numbered statement can otherwise duplicate its numbe
   is numbered in the same sequence. In prose, `\eqref{eq:loss}` yields a
   linked parenthesized number. A standalone `\ref{eq:loss}` or
   `\ref{def:cue}` in prose links to the bare number of a declared item.
+  With the standard PDF template each labelled display has a LaTeX label
+  and a named PDF destination. Pandoc writers using either `\hyperref` or
+  `\hyperlink` can resolve it. Run `pdfinfo -dests work.pdf` to inspect the
+  destination names.
   Native TeX support is limited to the single
   equation environment and these explicit references. General TeX macros
   and multiline environments may require a native preprocessor.
