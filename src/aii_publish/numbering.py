@@ -185,7 +185,14 @@ class Numbering:
             raise ValueError(f"empty or manually numbered display {label!r}")
         n = self.register("equation", label)
         if self.target == "latex":
-            anchor = r"\label{" + label + "}" if label else ""
+            # Pandoc can emit either \hyperref (LaTeX label) or \hyperlink (named
+            # PDF destination). A raw equation bypasses the writer's own anchors.
+            anchor = ""
+            if label:
+                anchor = (
+                    rf"\label{{{label}}}"
+                    rf"\ifdefined\hypertarget\hypertarget{{{label}}}{{}}\fi"
+                )
             raw = "\\begin{equation}\n" + body + f"\n\\tag{{{n}}}{anchor}\n\\end{{equation}}"
             return node("RawBlock" if block else "RawInline", ["latex", raw])
         expr = node("Math", [{"t": "DisplayMath"}, body])
