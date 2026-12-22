@@ -250,7 +250,7 @@ def main(argv=None):
         unmet = []
         if args.require_structure and not (record["tagged"] and record["structure_listed"]):
             unmet.append("structure")
-        if args.expected_author is not None and record["author"] != args.expected_author:
+        if args.expected_author is not None and record["author"] != args.expected_author.strip():
             unmet.append("author")
         if reference is not None:
             comparison = compare_opening(reference, record)

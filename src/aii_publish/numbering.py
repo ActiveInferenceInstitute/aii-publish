@@ -319,6 +319,15 @@ class Numbering:
                         link = self.reference(label, "ref")
                         result.append(node("Para", [link]) if item["t"] == "RawBlock" else link)
                         continue
+                    if self.target == "html" and not self.preflight:
+                        # The HTML writer drops raw TeX, so rendering an
+                        # unresolved \ref would silently delete authored text.
+                        # Preflight keeps the raw TeX visible for inspection and
+                        # for a downstream native adapter.
+                        raise PreflightError(
+                            "unresolved-reference",
+                            f"\\ref to undeclared label {label!r} cannot be rendered in HTML",
+                        )
             result.append(self.resolve(item))
         return result
 
