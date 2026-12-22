@@ -436,6 +436,17 @@ $$q(s)$$ {#eq:x}
         assert r"\ref{sec:appendix}" in [item[1] for item in nodes(out, "RawInline")]
 
 
+def test_html_render_refuses_ref_to_undeclared_label():
+    from aii_publish.numbering import PreflightError
+
+    source = parse(r"See \ref{sec:appendix}.")
+    with pytest.raises(PreflightError, match="undeclared"):
+        number_document(source, "html")
+    # Preflight keeps the raw TeX visible, as it does for an unrecognised label.
+    out, _ = number_document(parse(r"See \ref{sec:appendix}."), "html", preflight=True)
+    assert r"\ref{sec:appendix}" in [item[1] for item in nodes(out, "RawInline")]
+
+
 def test_check_refuses_invalid_document_shape_and_writer_options(tmp_path):
     source = tmp_path / "broken.json"
     source.write_text('{"pandoc-api-version": [], "meta": {}, "blocks": null}')
