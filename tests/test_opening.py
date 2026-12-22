@@ -59,6 +59,14 @@ def test_changed_vector_and_changed_author(tmp_path, capsys):
     assert main([*args, base]) == 0
 
 
+def test_expected_author_ignores_surrounding_whitespace(tmp_path, capsys):
+    pdf = draw(tmp_path / "base.pdf", ["0 0 0"], "An Author")
+    assert main(["--expected-author", "  An Author  ", pdf]) == 0
+    assert json.loads(capsys.readouterr().out)["editions"][0]["unmet"] == []
+    assert main(["--expected-author", " Another ", pdf]) == 1
+    assert json.loads(capsys.readouterr().out)["editions"][0]["unmet"] == ["author"]
+
+
 def test_short_edition_and_missing_author(tmp_path, capsys):
     base = draw(tmp_path / "base.pdf", ["0 0 0"] * 5)
     short = draw(tmp_path / "short.pdf", ["0 0 0"], "")
