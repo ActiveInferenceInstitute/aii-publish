@@ -94,6 +94,8 @@ def validate_output(args):
         if any(writer_options) or args.side_mm is not None:
             raise ValueError("--check prints the index to stdout and takes no writer options")
         return
+    if args.output.suffix == ".json" and args.side_mm is not None:
+        raise ValueError("--side-mm is only for HTML and PDF output")
     if args.side_mm is None:
         args.side_mm = 10
     paths = args.sources + [p for p in (args.bibliography, args.preamble) if p]
