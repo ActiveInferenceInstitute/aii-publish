@@ -168,6 +168,7 @@ def test_pandoc_input_and_ordered_files(tmp_path):
         ["-o", "a.json", "--index", "a.json"],
         ["-o", "out.pdf", "--side-mm", "nan"],
         ["-o", "out.json", "--toc"],
+        ["-o", "out.json", "--side-mm", "25"],
         ["-o", "paper.pdf", "--target", "html"],
         ["-o", "out.html", "-B", "head.tex"],
     ],
