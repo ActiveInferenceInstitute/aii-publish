@@ -400,6 +400,164 @@ $$F$$ {#eq:cost}
     assert sorted(re.findall(r'"(eq:[^"]+)"', destinations)) == ["eq:cost", "eq:prior_1"]
 
 
+EDITION_FORMULAS = {"prior": "p=0", "posterior": "q=1"}
+
+
+@pytest.fixture
+def reference_editions(tmp_path):
+    page_break = "\n```{=latex}\n\\clearpage\n```\n\n"
+
+    def page(name, body, *, new_page=True):
+        path = tmp_path / f"{name}.md"
+        path.write_text((page_break if new_page else "") + body + "\n\n")
+        return path
+
+    cover = page("cover", "**Edition cover**", new_page=False)
+    abstract = page(
+        "abstract",
+        r"""
+**Graphical abstract**
+
+A model connects to observed data.
+
+```{=latex}
+\begin{center}
+\begin{picture}(160,24)
+  \put(0,0){\framebox(60,24){Model}}
+  \put(60,12){\vector(1,0){40}}
+  \put(100,0){\framebox(60,24){Data}}
+\end{picture}
+\end{center}
+```
+""",
+    )
+    note = page("note", "**Reader orientation.** Read the chapters in the order presented.")
+    prior, posterior = (
+        page(
+            name,
+            f"# {name.title()} chapter {{#{name}}}\n\n"
+            f"Compare with [@eq:{other}].\n\n"
+            f"$${EDITION_FORMULAS[name]}$$ {{#eq:{name}}}",
+        )
+        for name, other in (("prior", "posterior"), ("posterior", "prior"))
+    )
+    return {
+        "original": [cover, abstract, prior, posterior],
+        "inserted": [cover, abstract, note, prior, posterior],
+        "reordered": [cover, abstract, note, posterior, prior],
+    }
+
+
+def edition_formalisms(sources):
+    return [
+        {"kind": "equation", "number": number, "label": f"eq:{chapter.stem}"}
+        for number, chapter in enumerate(sources[-2:], 1)
+    ]
+
+
+def test_opening_insertion_and_chapter_reorder_in_html_and_tex(tmp_path, reference_editions):
+    indexes = {}
+    for name, sources in reference_editions.items():
+        arguments = ["--require-labels", *map(str, sources)]
+        index_path = tmp_path / f"{name}-index.json"
+        html_path = tmp_path / f"{name}.html"
+        tex_tree = tmp_path / f"{name}.json"
+        assert main(["--index", str(index_path), "-o", str(html_path), *arguments]) == 0
+        index = indexes[name] = json.loads(index_path.read_bytes())
+        assert index["formalisms"] == edition_formalisms(sources)
+        assert [section["label"] for section in index["sections"]] == [
+            chapter.stem for chapter in sources[-2:]
+        ]
+
+        html = " ".join(html_path.read_text().split())
+        displays = re.findall(
+            r'<span\b[^>]*\bid="(eq:[^"]+)"[^>]*>(.*?)'
+            r'<span class="equation-number">\((\d+)\)</span>',
+            html,
+        )
+        order = [(row["label"], str(row["number"])) for row in index["formalisms"]]
+        assert [(label, number) for label, _, number in displays] == order
+        html_refs = re.findall(r'<a\b[^>]*\bhref="#(eq:[^"]+)"[^>]*>Equation \((\d+)\)</a>', html)
+        assert html_refs == order[::-1]
+
+        options = ["--target", "latex", "--index", str(index_path), "-o", str(tex_tree)]
+        assert main([*options, *arguments]) == 0
+        assert json.loads(index_path.read_bytes()) == index
+        tex = subprocess.check_output(
+            ["pandoc", "-f", "json", "-t", "latex", str(tex_tree)], text=True
+        )
+        tex_refs = re.findall(
+            r"\\(?:hyperref\[(eq:[^\]]+)\]|hyperlink\{(eq:[^}]+)\})\{Equation \((\d+)\)\}", tex
+        )
+        assert [(label or target, number) for label, target, number in tex_refs] == order[::-1]
+        for label, math, number in displays:
+            formula = EDITION_FORMULAS[label.removeprefix("eq:")]
+            variable, operand = formula.split("=")
+            expression = rf"<mi>{variable}</mi>\s*<mo>=</mo>\s*<mn>{operand}</mn>"
+            block = re.search(r'<math\b[^>]*\bdisplay="block"[^>]*>(.*?)</math>', math)
+            assert block and re.search(expression, block[1])
+            assert f"\n{formula}\n\\tag{{{number}}}\\label{{{label}}}" in tex
+
+    assert indexes["inserted"] == indexes["original"]
+
+
+@pytest.mark.skipif(
+    not all(shutil.which(tool) for tool in ("xelatex", "pdftotext", "pdfinfo")),
+    reason="requires XeLaTeX and Poppler (pdftotext and pdfinfo)",
+)
+def test_opening_insertion_and_chapter_reorder_in_print(tmp_path, reference_editions):
+    for name, sources in reference_editions.items():
+        pdf = tmp_path / f"{name}.pdf"
+        index_path = tmp_path / f"{name}-print-index.json"
+        options = ["--require-labels", "--index", str(index_path), "-o", str(pdf)]
+        assert main([*options, *map(str, sources)]) == 0
+        formalisms = edition_formalisms(sources)
+        assert json.loads(index_path.read_bytes())["formalisms"] == formalisms
+
+        text = subprocess.check_output(["pdftotext", "-layout", str(pdf), "-"], text=True)
+        pages = [" ".join(page.split()) for page in text.removesuffix("\f").split("\f")]
+        assert len(pages) == (4 if name == "original" else 5)
+        assert "Edition cover" in pages[0]
+        assert all(marker in pages[1] for marker in ("Graphical abstract", "Model", "Data"))
+        if name != "original":
+            assert "Reader orientation" in pages[2]
+
+        for page, chapter, row, other in zip(
+            pages[-2:], sources[-2:], formalisms, reversed(formalisms), strict=True
+        ):
+            assert f"{chapter.stem.title()} chapter" in page
+            assert f"Compare with Equation ({other['number']})." in page
+            assert re.findall(r"\((\d+)\)", page) == [str(other["number"]), str(row["number"])]
+
+        destinations = subprocess.check_output(["pdfinfo", "-dests", str(pdf)], text=True)
+        assert {
+            label: int(page)
+            for page, label in re.findall(
+                r'^\s*(\d+)[^\n]*"(eq:[^"]+)"\s*$', destinations, re.MULTILINE
+            )
+        } == {row["label"]: len(pages) - 2 + row["number"] for row in formalisms}
+
+
+def test_invalid_chapter_does_not_replace_reference_edition(tmp_path, capsys, reference_editions):
+    *opening_and_first, last = reference_editions["inserted"]
+    html = tmp_path / "edition.html"
+    index = tmp_path / "edition-index.json"
+    options = ["--require-labels", "--index", str(index), "-o", str(html)]
+    arguments = [*options, *map(str, opening_and_first)]
+    assert main([*arguments, str(last)]) == 0
+    published = html.read_bytes(), index.read_bytes()
+    invalid = tmp_path / "invalid.md"
+    for addition, diagnostic in (
+        ("$$z$$ {#eq:prior}", "duplicate document identifier 'eq:prior'"),
+        ("$$z$$", "missing labels on equation 3"),
+        ("Compare with [@eq:absent].", "unresolved formalism reference 'eq:absent'"),
+    ):
+        invalid.write_text(last.read_text() + addition + "\n")
+        assert main([*arguments, str(invalid)]) == 1
+        assert diagnostic in capsys.readouterr().err
+        assert (html.read_bytes(), index.read_bytes()) == published
+
+
 def test_preflight_does_not_write_index_or_read_a_numbered_tree(tmp_path, capsys):
     path = tmp_path / "already-numbered.json"
     path.write_text(json.dumps(number_document(parse("$$x$$ {#eq:x}"))[0]))
