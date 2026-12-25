@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -31,11 +32,99 @@ h1, h2, h3, h4, h5, h6 { line-height: 1.2; break-after: avoid; }
 """
 
 
-def pandoc(options, data=None):
-    proc = subprocess.run(["pandoc", *options], input=data, stdout=subprocess.PIPE, check=False)
-    if proc.returncode:
-        raise ValueError(f"pandoc failed with status {proc.returncode}")
-    return proc.stdout
+PANDOC_TIMEOUT_ENV = "AII_PUBLISH_PANDOC_TIMEOUT"
+DEFAULT_PANDOC_TIMEOUT = 120.0
+MAX_DIAGNOSTIC_BYTES = 2000
+
+
+class PandocError(ValueError):
+    """A Pandoc invocation failed or exceeded its bounded timeout."""
+
+
+class PandocTimeout(PandocError):
+    """A Pandoc invocation exceeded the configured timeout."""
+
+
+def resolve_pandoc_timeout(timeout=None):
+    if timeout is None:
+        raw = os.environ.get(PANDOC_TIMEOUT_ENV)
+        if raw is None or not raw.strip():
+            return DEFAULT_PANDOC_TIMEOUT
+        try:
+            timeout = float(raw)
+        except ValueError as exc:
+            raise ValueError(f"{PANDOC_TIMEOUT_ENV} must be a positive number") from exc
+    if timeout <= 0:
+        raise ValueError("Pandoc timeout must be positive")
+    return float(timeout)
+
+
+def _terminate(process):
+    if process.poll() is not None:
+        return
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGTERM)
+        else:
+            process.terminate()
+    except (ProcessLookupError, OSError):
+        pass
+    try:
+        process.wait(timeout=2)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        if os.name == "posix":
+            os.killpg(process.pid, signal.SIGKILL)
+        else:
+            process.kill()
+    except (ProcessLookupError, OSError):
+        pass
+    try:
+        process.wait(timeout=2)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def _diagnostic(file, limit=MAX_DIAGNOSTIC_BYTES):
+    file.seek(0)
+    return file.read(limit).decode("utf-8", errors="replace").strip()
+
+
+def pandoc(options, data=None, timeout=None):
+    duration = resolve_pandoc_timeout(timeout)
+    with tempfile.TemporaryFile() as error_file:
+        try:
+            process = subprocess.Popen(
+                ["pandoc", *options],
+                stdin=subprocess.PIPE if data is not None else subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=error_file,
+                start_new_session=os.name == "posix",
+            )
+        except OSError as exc:
+            raise PandocError(f"failed to start pandoc: {exc}") from exc
+        try:
+            stdout, _ = process.communicate(input=data, timeout=duration)
+        except subprocess.TimeoutExpired as exc:
+            _terminate(process)
+            try:
+                process.communicate(timeout=2)
+            except (subprocess.TimeoutExpired, ValueError, OSError):
+                pass
+            diagnostic = _diagnostic(error_file)
+            message = f"pandoc timed out after {duration:g}s (timeout)"
+            if diagnostic:
+                message = f"{message}: {diagnostic}"
+            raise PandocTimeout(message) from exc
+        diagnostic = _diagnostic(error_file)
+    if process.returncode:
+        message = f"pandoc failed with status {process.returncode}"
+        if diagnostic:
+            message = f"{message}: {diagnostic}"
+        raise PandocError(message)
+    return stdout or b""
 
 
 def encode(value):
@@ -161,6 +250,10 @@ def diagnose(args):
                         break
                 except (ValueError, OSError, KeyError, TypeError, IndexError):
                     continue
+    except PandocTimeout as problem:
+        result["status"] = "processing-error"
+        result["error"] = "timeout"
+        result["detail"] = str(problem)[:200]
     except (ValueError, OSError, KeyError, TypeError, IndexError):
         result["status"] = "processing-error"
     print(json.dumps(result, sort_keys=True))
