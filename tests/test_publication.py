@@ -1,6 +1,7 @@
 """Exercise real Pandoc parses, both writer paths and publication boundaries."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -496,3 +497,48 @@ def test_diagnostics_preserve_native_block_and_report_errors(tmp_path, capsys):
         json.loads(target.read_text())["blocks"][0]["c"][-1]
     )
     assert main([str(source), "-o", str(target), "--diagnostics"]) == 1
+
+
+def test_pandoc_closes_stdin_and_bounds_timeout(tmp_path, capsys, monkeypatch):
+    from aii_publish.cli import PandocTimeout, main, pandoc
+
+    # With no payload, stdin is /dev/null, so pandoc sees an empty document.
+    empty = json.loads(pandoc(["-f", "markdown", "-t", "json"]))
+    assert empty["blocks"] == []
+
+    stub = tmp_path / "bin" / "pandoc"
+    stub.parent.mkdir()
+    stub.write_text("#!/bin/sh\nsleep 30\n", encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", str(stub.parent) + os.pathsep + os.environ["PATH"])
+    monkeypatch.setenv("AII_PUBLISH_PANDOC_TIMEOUT", "0.2")
+
+    source = tmp_path / "source.md"
+    source.write_text("$$x$$ {#eq:x}\n")
+    output = tmp_path / "edition.html"
+    assert main(["-o", str(output), str(source)]) == 1
+    assert "timed out" in capsys.readouterr().err
+    assert not output.exists()
+
+    with pytest.raises(PandocTimeout, match="timeout"):
+        pandoc(["-f", "json", "-t", "json"])
+
+    assert main(["--check", "--diagnostics", str(source)]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "processing-error"
+    assert result["error"] == "timeout"
+
+
+def test_pandoc_failure_reports_bounded_stderr(tmp_path, monkeypatch):
+    from aii_publish.cli import PandocError, pandoc
+
+    stub = tmp_path / "bin" / "pandoc"
+    stub.parent.mkdir()
+    stub.write_text("#!/bin/sh\nprintf 'bad input' >&2\nexit 3\n", encoding="utf-8")
+    stub.chmod(0o755)
+    monkeypatch.setenv("PATH", str(stub.parent) + os.pathsep + os.environ["PATH"])
+    with pytest.raises(PandocError, match="status 3: bad input"):
+        pandoc(["--help"])
+    monkeypatch.setenv("AII_PUBLISH_PANDOC_TIMEOUT", "0")
+    with pytest.raises(ValueError, match="positive"):
+        pandoc(["--help"])
