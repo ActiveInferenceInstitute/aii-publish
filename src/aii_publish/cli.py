@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import math
 import os
 import signal
 import subprocess
@@ -54,8 +55,8 @@ def resolve_pandoc_timeout(timeout=None):
             timeout = float(raw)
         except ValueError as exc:
             raise ValueError(f"{PANDOC_TIMEOUT_ENV} must be a positive number") from exc
-    if timeout <= 0:
-        raise ValueError("Pandoc timeout must be positive")
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("Pandoc timeout must be positive and finite")
     return float(timeout)
 
 
