@@ -34,6 +34,8 @@ h1, h2, h3, h4, h5, h6 { line-height: 1.2; break-after: avoid; }
 
 PANDOC_TIMEOUT_ENV = "AII_PUBLISH_PANDOC_TIMEOUT"
 DEFAULT_PANDOC_TIMEOUT = 120.0
+# poll() accepts a signed 32-bit millisecond interval. Leave room for rounding.
+MAX_PANDOC_TIMEOUT = (2**31 - 1) // 1000
 MAX_DIAGNOSTIC_BYTES = 2000
 
 
@@ -54,8 +56,10 @@ def resolve_pandoc_timeout(timeout=None):
             timeout = float(raw)
         except ValueError as exc:
             raise ValueError(f"{PANDOC_TIMEOUT_ENV} must be a positive number") from exc
-    if timeout <= 0:
-        raise ValueError("Pandoc timeout must be positive")
+    if not 0 < timeout <= MAX_PANDOC_TIMEOUT:
+        raise ValueError(
+            f"Pandoc timeout must be positive and finite, at most {MAX_PANDOC_TIMEOUT} seconds"
+        )
     return float(timeout)
 
 

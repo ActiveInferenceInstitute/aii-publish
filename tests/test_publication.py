@@ -499,6 +499,22 @@ def test_diagnostics_preserve_native_block_and_report_errors(tmp_path, capsys):
     assert main([str(source), "-o", str(target), "--diagnostics"]) == 1
 
 
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "1e999", "1e308", "0", "-1"])
+def test_invalid_pandoc_timeout_is_a_configuration_error(tmp_path, capsys, monkeypatch, value):
+    monkeypatch.setenv("AII_PUBLISH_PANDOC_TIMEOUT", value)
+    output = tmp_path / "edition.html"
+    output.write_text("previous edition")
+    assert main([str(EXAMPLE), "-o", str(output)]) == 1
+    assert "Pandoc timeout must be positive and finite" in capsys.readouterr().err
+    assert output.read_text() == "previous edition"
+
+    assert main(["--check", "--diagnostics", str(EXAMPLE)]) == 1
+    assert json.loads(capsys.readouterr().out) == {
+        "schema": "aii-publish/preflight-v1",
+        "status": "processing-error",
+    }
+
+
 def test_pandoc_closes_stdin_and_bounds_timeout(tmp_path, capsys, monkeypatch):
     from aii_publish.cli import PandocTimeout, main, pandoc
 
