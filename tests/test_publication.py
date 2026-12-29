@@ -499,8 +499,8 @@ def test_diagnostics_preserve_native_block_and_report_errors(tmp_path, capsys):
     assert main([str(source), "-o", str(target), "--diagnostics"]) == 1
 
 
-@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "1e999"])
-def test_nonfinite_pandoc_timeout_is_a_configuration_error(tmp_path, capsys, monkeypatch, value):
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "1e999", "1e308", "0", "-1"])
+def test_invalid_pandoc_timeout_is_a_configuration_error(tmp_path, capsys, monkeypatch, value):
     monkeypatch.setenv("AII_PUBLISH_PANDOC_TIMEOUT", value)
     output = tmp_path / "edition.html"
     output.write_text("previous edition")
