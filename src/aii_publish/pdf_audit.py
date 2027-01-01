@@ -134,7 +134,7 @@ def page_geometry(listing: str, count: int) -> list[dict]:
 
 def compare_geometry(reference: list[dict], candidate: list[dict]) -> dict:
     changes = []
-    for expected, observed in zip(reference, candidate):
+    for expected, observed in zip(reference, candidate, strict=False):
         fields = [k for k in (*BOX_FIELDS, "rotation") if expected[k] != observed[k]]
         if fields:
             changes.append({"page": expected["page"], "fields": fields})
